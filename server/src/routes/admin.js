@@ -110,7 +110,7 @@ router.patch('/shops/:id', asyncHandler(async (req, res) => {
   if (req.body?.name !== undefined) set.name = cleanName(req.body.name, 'Shop name');
   if (req.body?.notes !== undefined) set.notes = String(req.body.notes).slice(0, 300);
   if (req.body?.active !== undefined) set.active = Boolean(req.body.active);
-  const shop = await Shop.findByIdAndUpdate(req.params.id, { $set: set }, { new: true }).select('+tempPassword');
+  const shop = await Shop.findByIdAndUpdate(req.params.id, { $set: set }, { returnDocument: 'after' }).select('+tempPassword');
   if (!shop) return res.status(404).json({ error: 'Shop not found' });
   forgetShop(shop._id); // suspensions apply on the shop's very next request
   const owner = shop.owner ? await User.findById(shop.owner).setOptions(SKIP) : null;
@@ -131,7 +131,7 @@ router.post('/shops/:id/reset-owner', asyncHandler(async (req, res) => {
   const password = tempPassword();
   await User.updateOne({ _id: owner._id }, { $set: { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date(), mustChangePassword: true, active: true } }).setOptions(SKIP);
   forgetUser(owner._id);
-  const updated = await Shop.findByIdAndUpdate(shop._id, { $set: { owner: owner._id, tempPassword: seal(password, config.jwtSecret), tempPasswordSetAt: new Date(), ownerPasswordChangedAt: null } }, { new: true }).select('+tempPassword');
+  const updated = await Shop.findByIdAndUpdate(shop._id, { $set: { owner: owner._id, tempPassword: seal(password, config.jwtSecret), tempPasswordSetAt: new Date(), ownerPasswordChangedAt: null } }, { returnDocument: 'after' }).select('+tempPassword');
   forgetShop(shop._id);
   audit({ req, action: 'platform.owner.reset', username: `admin:${req.admin.username}`, target: owner.username, targetId: owner._id, shop: shop._id });
   res.json(view(updated, await User.findById(owner._id).setOptions(SKIP)));

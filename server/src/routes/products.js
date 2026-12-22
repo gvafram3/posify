@@ -154,7 +154,7 @@ router.patch('/:id', requireAuth, requireOwner, asyncHandler(async (req, res) =>
   // A cleared barcode is replaced with a new shop barcode: every product keeps one to scan and print.
   if (set.barcode === '' || set.barcode === null) set.barcode = await freeBarcode();
   const update = { $set: set };
-  const product = await Product.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+  const product = await Product.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after', runValidators: true });
   if (!product) return res.status(404).json({ error: 'Product not found' });
   // Log price changes explicitly so they are easy to filter in the audit log.
   const priceKeys = ['costPrice', 'retailPrice', 'wholesalePrice', 'packRetailPrice', 'packWholesalePrice'];
@@ -166,7 +166,7 @@ router.patch('/:id', requireAuth, requireOwner, asyncHandler(async (req, res) =>
 // Soft delete: sales history keeps pointing at the product.
 router.delete('/:id', requireAuth, requireOwner, asyncHandler(async (req, res) => {
   assertId(req.params.id);
-  const product = await Product.findByIdAndUpdate(req.params.id, { active: false }, { new: true });
+  const product = await Product.findByIdAndUpdate(req.params.id, { active: false }, { returnDocument: 'after' });
   if (!product) return res.status(404).json({ error: 'Product not found' });
   audit({ req, action: 'product.delete', target: product.name, targetId: product._id });
   res.json(product);

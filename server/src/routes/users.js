@@ -42,7 +42,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     update.passwordChangedAt = new Date(); // signs them out everywhere
     update.mustChangePassword = true;      // a temporary password: they choose their own next time
   }
-  const user = await User.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+  const user = await User.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after', runValidators: true });
   forgetUser(req.params.id); // role / active changes take effect on the very next request
   if (!user) return res.status(404).json({ error: 'User not found' });
   if (req.body.password) audit({ req, action: 'user.password.reset', target: user.username, targetId: user._id });

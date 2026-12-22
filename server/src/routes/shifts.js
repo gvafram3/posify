@@ -79,7 +79,7 @@ router.post('/:id/close', asyncHandler(async (req, res) => {
         note: typeof req.body.note === 'string' ? req.body.note.slice(0, 200) : open.note,
       },
     },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!shift) throw new SaleError('Shift not found or already closed', 409);
 

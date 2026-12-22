@@ -16,8 +16,8 @@ for (const op of ['find', 'findOne', 'updateOne', 'updateMany', 'findOneAndUpdat
 }
 schema.pre('aggregate', function () { seen = this.pipeline(); throw new Error(STOP); });
 schema.pre('save', function () { seen = String(this.shop); throw new Error(STOP); });
-schema.pre('bulkWrite', function (next, ops) { seen = ops; next(new Error(STOP)); });
-schema.pre('insertMany', function (next, docs) { seen = docs; next(new Error(STOP)); });
+schema.pre('bulkWrite', function (ops) { seen = ops; throw new Error(STOP); });
+schema.pre('insertMany', function (docs) { seen = docs; throw new Error(STOP); });
 const T = mongoose.model('TenantTest', schema);
 
 const A = new mongoose.Types.ObjectId();

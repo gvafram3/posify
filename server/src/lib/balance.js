@@ -13,7 +13,7 @@ export const balanceFilter = (customerId, delta, { requireCovered = false, maxBa
 
 export async function adjustBalance(customerId, delta, opts = {}) {
   const filter = balanceFilter(customerId, delta, opts);
-  const c = await Customer.findOneAndUpdate(filter, { $inc: { balance: delta } }, { new: true });
+  const c = await Customer.findOneAndUpdate(filter, { $inc: { balance: delta } }, { returnDocument: 'after' });
   if (!c) return null;
   const clean = r2(c.balance);
   if (clean !== c.balance) {

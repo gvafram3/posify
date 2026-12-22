@@ -74,7 +74,7 @@ router.post('/', asyncHandler(async (req, res) => {
       const updated = await Product.findOneAndUpdate(
         { _id: it.product, stock: { $gte: it.qty } },
         { $inc: { stock: -it.qty } },
-        { new: true },
+        { returnDocument: 'after' },
       );
       if (!updated) throw new SaleError(`Not enough stock for ${it.name}`, 409);
       decremented.push(it);
@@ -196,7 +196,7 @@ async function applyReturn({ sale, plan, reason, user, refundMethod, isVoid }) {
   const claimed = await Sale.findOneAndUpdate(
     { _id: sale._id, status: { $in: OPEN_STATUSES }, ...(rev ? { rev } : { $or: [{ rev: 0 }, { rev: { $exists: false } }] }) },
     { $set: set, $inc: { rev: 1, creditReturned: plan.creditReduction, refundedTotal: plan.cashRefund } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!claimed) throw new SaleError('This sale was just changed by someone else. Reload and try again', 409);
   undo.push(() => Sale.updateOne(

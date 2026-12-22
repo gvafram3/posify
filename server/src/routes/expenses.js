@@ -61,7 +61,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.patch('/:id', requireOwner, asyncHandler(async (req, res) => {
   assertId(req.params.id);
   const set = readExpense(req.body || {}, { partial: true });
-  const e = await Expense.findByIdAndUpdate(req.params.id, { $set: set }, { new: true, runValidators: true });
+  const e = await Expense.findByIdAndUpdate(req.params.id, { $set: set }, { returnDocument: 'after', runValidators: true });
   if (!e) return res.status(404).json({ error: 'Expense not found' });
   audit({ req, action: 'expense.edit', target: `${e.category} ${e.amount}`, targetId: e._id, detail: set });
   res.json(e);

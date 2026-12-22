@@ -72,7 +72,7 @@ router.post('/:id/order', asyncHandler(async (req, res) => {
   const po = await PurchaseOrder.findOneAndUpdate(
     { _id: req.params.id, status: 'draft' },
     { status: 'ordered' },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!po) throw new SaleError('PO not found or already ordered', 404);
   audit({ req, action: 'po.order', targetId: po._id });
@@ -112,7 +112,7 @@ router.post('/:id/receive', asyncHandler(async (req, res) => {
   const claimed = await PurchaseOrder.findOneAndUpdate(
     { _id: po._id, status: { $in: ['draft', 'ordered'] }, ...(rev ? { rev } : { $or: [{ rev: 0 }, { rev: { $exists: false } }] }) },
     { $set: set, $inc: { rev: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!claimed) throw new SaleError('This PO was just changed by someone else. Reload and try again', 409);
 
@@ -123,7 +123,7 @@ router.post('/:id/receive', asyncHandler(async (req, res) => {
         qty: p.qty,
         unitCost: p.unitCost,
         read: async () => Product.findById(p.line.product).select('stock costPrice').lean(),
-        cas: (prev, next) => Product.findOneAndUpdate({ _id: p.line.product, stock: prev.stock, costPrice: prev.costPrice }, { $set: next }, { new: true }),
+        cas: (prev, next) => Product.findOneAndUpdate({ _id: p.line.product, stock: prev.stock, costPrice: prev.costPrice }, { $set: next }, { returnDocument: 'after' }),
       });
       if (!result) throw new SaleError(`Stock for ${p.line.name} kept changing. Please try again`, 409);
       done.push({ p, result });

@@ -28,7 +28,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.patch('/:id', asyncHandler(async (req, res) => {
   assertId(req.params.id);
   const supplier = await Supplier.findByIdAndUpdate(
-    req.params.id, pick(req.body, [...FIELDS, 'active']), { new: true, runValidators: true },
+    req.params.id, pick(req.body, [...FIELDS, 'active']), { returnDocument: 'after', runValidators: true },
   );
   if (!supplier) return res.status(404).json({ error: 'Supplier not found' });
   audit({ req, action: 'supplier.edit', target: supplier.name, targetId: supplier._id, detail: pick(req.body, [...FIELDS, 'active']) });

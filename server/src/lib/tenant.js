@@ -82,21 +82,15 @@ export function tenantPlugin(schema) {
       throw new TenantContextError('A record for another shop cannot be saved here');
     }
   });
-  schema.pre('insertMany', function (next, docs, options) {
-    try {
-      if (!options?.skipTenant) {
-        const shop = currentShop();
-        if (shop) stampDocs(docs, shop);
-        else if ([].concat(docs).some((d) => !d?.shop)) throw new TenantContextError(`No shop in context for ${this.modelName}.insertMany`);
-      }
-      next();
-    } catch (err) { next(err); }
+  // Throwing here stops the operation (Mongoose 9 hooks have no next()).
+  schema.pre('insertMany', function (docs, options) {
+    if (options?.skipTenant) return;
+    const shop = currentShop();
+    if (shop) stampDocs(docs, shop);
+    else if ([].concat(docs).some((d) => !d?.shop)) throw new TenantContextError(`No shop in context for ${this.modelName}.insertMany`);
   });
-  schema.pre('bulkWrite', function (next, ops, options) {
-    try {
-      const shop = shopFor(options, `${this.modelName}.bulkWrite`);
-      if (shop) scopeBulkOps(ops, shop);
-      next();
-    } catch (err) { next(err); }
+  schema.pre('bulkWrite', function (ops, options) {
+    const shop = shopFor(options, `${this.modelName}.bulkWrite`);
+    if (shop) scopeBulkOps(ops, shop);
   });
 }

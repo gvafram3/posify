@@ -31,7 +31,7 @@ router.post('/receive', asyncHandler(async (req, res) => {
     cas: (prev, next) => Product.findOneAndUpdate(
       { _id: productId, stock: prev.stock, costPrice: prev.costPrice },
       { $set: next },
-      { new: true },
+      { returnDocument: 'after' },
     ),
   });
   if (!result) {
@@ -52,7 +52,7 @@ router.post('/adjust', asyncHandler(async (req, res) => {
   if (typeof reason !== 'string' || reason.trim().length < 3) throw new SaleError('Give a reason for the adjustment');
 
   const filter = qty < 0 ? { _id: productId, stock: { $gte: -qty } } : { _id: productId };
-  const updated = await Product.findOneAndUpdate(filter, { $inc: { stock: qty } }, { new: true });
+  const updated = await Product.findOneAndUpdate(filter, { $inc: { stock: qty } }, { returnDocument: 'after' });
   if (!updated) throw new SaleError('Product not found, or not enough stock to remove that amount', 409);
   await StockMovement.create({ product: productId, type: 'adjustment', qty, reason: reason.trim().slice(0, 200), user: req.user._id });
   audit({ req, action: 'stock.adjust', target: productLabel(updated), targetId: productId, detail: { qty, reason: reason.trim().slice(0, 200), stock: updated.stock } });

@@ -12,7 +12,7 @@ REQUIREMENTS.md   Feature checklist with status
 
 ## Run it locally
 
-You need Node 20+ and a MongoDB (local, or a free MongoDB Atlas cluster).
+You need Node 20.19+ and a MongoDB (local, or a free MongoDB Atlas cluster).
 
 ```bash
 # 1. API
@@ -125,7 +125,7 @@ Without them the app works normally and the image upload button shows a "not set
 
 ## Deploy on cPanel
 
-Needs a cPanel host with **Setup Node.js App** (CloudLinux / Passenger) and Node 18 or newer. The database stays on
+Needs a cPanel host with **Setup Node.js App** (CloudLinux / Passenger) and Node 20.19 or newer. The database stays on
 MongoDB Atlas: ask the host to allow outgoing connections to port 27017 if the server cannot connect.
 
 Use two addresses: the website on `yourdomain.com` and the server on `api.yourdomain.com` (a subdomain).
@@ -134,7 +134,7 @@ Use two addresses: the website on `yourdomain.com` and the server on `api.yourdo
 1. cPanel > Domains: create the subdomain `api.yourdomain.com`; turn on SSL (AutoSSL).
 2. cPanel > Git Version Control > Create: clone `https://github.com/agyinjohn/posify.git` into e.g. `/home/USER/posify`
    (a private repo needs a deploy key or token).
-3. cPanel > Setup Node.js App > Create Application: Node 18+, mode Production, Application root `posify/server`,
+3. cPanel > Setup Node.js App > Create Application: Node 20.19+, mode Production, Application root `posify/server`,
    Application URL `api.yourdomain.com`, Application startup file `app.cjs`.
 4. Add the environment variables (`MONGODB_URI`, `JWT_SECRET`, `CLIENT_ORIGIN=https://yourdomain.com`, `TRUST_PROXY=1`,
    and the optional ones from `server/.env.example`), Save, then "Run NPM Install", then Restart.

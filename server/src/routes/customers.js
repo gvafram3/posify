@@ -35,7 +35,7 @@ router.post('/', asyncHandler(async (req, res) => {
 
 router.patch('/:id', requireOwner, asyncHandler(async (req, res) => {
   assertId(req.params.id);
-  const customer = await Customer.findByIdAndUpdate(req.params.id, pick(req.body, ['name', 'phone', 'creditLimit']), { new: true, runValidators: true });
+  const customer = await Customer.findByIdAndUpdate(req.params.id, pick(req.body, ['name', 'phone', 'creditLimit']), { returnDocument: 'after', runValidators: true });
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
   audit({ req, action: 'customer.edit', target: customer.name, targetId: customer._id, detail: pick(req.body, ['name', 'phone', 'creditLimit']) });
   res.json(customer);

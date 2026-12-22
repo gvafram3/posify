@@ -13,7 +13,7 @@ export async function nextReceiptNo() {
   const c = await Counter.findOneAndUpdate(
     { _id: receiptCounterId(shop) },
     { $inc: { seq: 1 }, $setOnInsert: { shop: new mongoose.Types.ObjectId(shop) } },
-    { new: true, upsert: true },
+    { returnDocument: 'after', upsert: true },
   );
   return `R-${String(c.seq).padStart(6, '0')}`;
 }
