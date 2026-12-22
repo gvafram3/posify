@@ -1,5 +1,6 @@
 import { dateTime, fmt } from '../format.js';
-import { useOfflineSync } from '../offlineSync.js';
+import { isMine, sameShop, useOfflineSync } from '../offlineSync.js';
+import { useAuth } from '../auth.jsx';
 import { Modal } from '../ui.jsx';
 
 /**
@@ -7,7 +8,8 @@ import { Modal } from '../ui.jsx';
  * Clicking it opens the full queue panel.
  */
 export function QueueBadge({ onClick }) {
-  const { online, queue, syncing } = useOfflineSync();
+  const { online, queue: all, syncing } = useOfflineSync();
+  const queue = all.filter((q) => sameShop(q));
   const pending = queue.filter((q) => q.status === 'pending').length;
   const failed = queue.filter((q) => q.status === 'error').length;
 
@@ -29,9 +31,13 @@ export function QueueBadge({ onClick }) {
  * Full queue panel modal.
  */
 export function QueuePanel({ onClose }) {
-  const { online, queue, syncing, sync, retry, discard } = useOfflineSync();
+  const { online, queue: all, syncing, sync, retry, takeOver, discard } = useOfflineSync();
+  const { isOwner } = useAuth();
+  const queue = all.filter((q) => isMine(q));
   const pending = queue.filter((q) => q.status === 'pending');
   const failed = queue.filter((q) => q.status === 'error');
+  const others = all.filter((q) => !isMine(q) && sameShop(q)); // made on this device by someone else in the shop
+  const elsewhere = all.filter((q) => !sameShop(q)).length;    // by someone from another shop
 
   return (
     <Modal title="Offline sale queue" onClose={onClose}>
@@ -46,7 +52,7 @@ export function QueuePanel({ onClose }) {
         </div>
       </div>
 
-      {queue.length === 0 && (
+      {queue.length === 0 && others.length === 0 && (
         <p className="hint">No queued sales. All sales have been synced.</p>
       )}
 
@@ -94,6 +100,30 @@ export function QueuePanel({ onClose }) {
           </p>
         </>
       )}
+
+      {others.length > 0 && (
+        <>
+          <h3>Made by someone else</h3>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Queued at</th><th>Receipt</th><th>Made by</th>{isOwner && <th></th>}</tr></thead>
+            <tbody>
+              {others.map((item) => (
+                <tr key={item.id}>
+                  <td>{dateTime(item.queuedAt)}</td>
+                  <td>OFFLINE-{item.id}</td>
+                  <td>{item.owner.name}</td>
+                  {isOwner && <td className="acts"><button disabled={!online} onClick={() => takeOver(item.id)}>Send as mine</button></td>}
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+          <p className="hint">
+            These are sent when the person who made them signs in on this device, so each sale is recorded under the right name.
+            {isOwner && ' If they no longer work here, send them as yours; the sale keeps a note of who made it.'}
+          </p>
+        </>
+      )}
+      {elsewhere > 0 && <p className="hint">{elsewhere} sale{elsewhere === 1 ? '' : 's'} made on this device by another shop {elsewhere === 1 ? 'is' : 'are'} waiting for that shop to sign in.</p>}
 
       <div className="actions">
         {online && queue.length > 0 && (

@@ -9,15 +9,20 @@ export const setToken = (t) => {
   else localStorage.removeItem('pos_token');
 };
 
-async function request(path, { method = 'GET', body, form } = {}) {
+async function request(path, { method = 'GET', body, form, timeoutMs } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers['Content-Type'] = 'application/json';
   let res;
+  // A phone can show full signal with no internet behind it, and the request then hangs for minutes.
+  const stop = timeoutMs ? new AbortController() : null;
+  const timer = stop && setTimeout(() => stop.abort(), timeoutMs);
   try {
-    res = await fetch(BASE + path, { method, headers, body: form || (body ? JSON.stringify(body) : undefined) });
+    res = await fetch(BASE + path, { method, headers, body: form || (body ? JSON.stringify(body) : undefined), signal: stop?.signal });
   } catch {
     throw Object.assign(new Error('Cannot reach the server. Check your internet connection and try again.'), { network: true });
+  } finally {
+    clearTimeout(timer);
   }
   if (res.status === 401 && token && !path.startsWith('/auth/login')) {
     setToken('');
@@ -39,6 +44,8 @@ async function queueSale(body) {
   };
 }
 
+const SALE_TIMEOUT_MS = 15_000;
+
 export async function api(path, opts) {
   const isSale = opts?.method === 'POST' && path === '/sales';
   // Offline: queue the sale locally instead of failing.
@@ -46,7 +53,7 @@ export async function api(path, opts) {
 
   let res;
   try {
-    res = await request(path, opts);
+    res = await request(path, isSale ? { timeoutMs: SALE_TIMEOUT_MS, ...opts } : opts);
   } catch (err) {
     // "Online" but the server is unreachable (weak wifi): queue too. The sale carries a clientId,
     // so if the first attempt actually got through, syncing returns that sale instead of a duplicate.
@@ -54,6 +61,7 @@ export async function api(path, opts) {
     throw err;
   }
   const data = await res.json().catch(() => null);
+  if (isSale && res.ok && !data) return queueSale(opts.body); // the connection dropped halfway through the reply
   if (!res.ok) {
     // The platform admin suspended this shop: every screen stops, the app signs out and says why.
     if (data?.code === 'SHOP_SUSPENDED' && token) window.dispatchEvent(new CustomEvent('shop:suspended', { detail: data.error }));

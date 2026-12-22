@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { cacheGet } from './cache.js';
-import { fmt, productLabel, qtyFmt } from './format.js';
+import { fmt, productLabel } from './format.js';
+import { stockText } from './bulk.js';
+import { useStockUnit } from './stockUnit.jsx';
 
 /**
  * Top-bar search (Ctrl+K / ⌘K): jump to a page, a product or a customer. Uses the copies the app already keeps
@@ -10,6 +12,7 @@ import { fmt, productLabel, qtyFmt } from './format.js';
  */
 export default function GlobalSearch({ pages, isOwner }) {
   const navigate = useNavigate();
+  const unit = useStockUnit();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -30,7 +33,7 @@ export default function GlobalSearch({ pages, isOwner }) {
     const out = pages.filter((p) => has(p.label) || has(p.sub)).slice(0, 4).map((p) => ({ kind: 'Page', key: `p${p.to}`, label: p.label, hint: p.sub, go: () => navigate(p.to) }));
     const products = cacheGet('/products?all=1&q=') || cacheGet('/products') || [];
     products.filter((p) => has(productLabel(p)) || has(p.sku) || has(p.barcode)).slice(0, 6).forEach((p) => out.push({
-      kind: 'Product', key: `x${p._id}`, label: productLabel(p), hint: `${fmt(p.retailPrice)} · ${qtyFmt(p.stock)} in stock`,
+      kind: 'Product', key: `x${p._id}`, label: productLabel(p), hint: `${fmt(p.retailPrice)} · ${stockText(p.stock, p, unit)} in stock`,
       go: () => navigate(isOwner ? '/products' : '/', { state: { q: p.name } }),
     }));
     const customers = cacheGet('/customers?q=') || [];
@@ -39,7 +42,7 @@ export default function GlobalSearch({ pages, isOwner }) {
       go: () => navigate('/customers', { state: { q: c.name } }),
     }));
     return out;
-  }, [q, pages, isOwner, navigate]);
+  }, [q, pages, isOwner, navigate, unit]);
 
   const pick = (r) => { r.go(); setQ(''); setOpen(false); ref.current?.blur(); };
   const onKeyDown = (e) => {

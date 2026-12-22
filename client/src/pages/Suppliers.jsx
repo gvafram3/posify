@@ -3,7 +3,9 @@ import { api } from '../api.js';
 import { cacheGet, swrFetch } from '../cache.js';
 import { Field, Modal, useToast } from '../ui.jsx';
 import DataTable from '../DataTable.jsx';
-import { dateTime, fmt, productLabel, qtyFmt } from '../format.js';
+import { dateTime, fmt, productLabel, qtyFmt, r2 } from '../format.js';
+import { stockText } from '../bulk.js';
+import { useStockUnit } from '../stockUnit.jsx';
 
 const PO_STATUS_CLASS = { draft: '', ordered: 'badge-amber', received: 'badge-green' };
 const TABS = [['suppliers', 'Suppliers'], ['pos', 'Purchase Orders']];
@@ -172,17 +174,17 @@ function POForm({ onClose, onSaved }) {
 
   const onProductChange = (i, productId) => {
     const p = products.find((p) => p._id === productId);
-    setLine(i, { productId, unitCost: p ? String(p.costPrice) : '' });
+    setLine(i, { productId, unitCost: p ? String(r2(p.costPrice)) : '' });
   };
 
-  const grandTotal = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitCost) || 0), 0);
+  const grandTotal = lines.reduce((s, l) => s + (Number(l.qty) || 0) * r2(l.unitCost || 0), 0);
 
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
     try {
       await api('/purchase-orders', {
         method: 'POST',
-        body: { supplierId, note, lines: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), unitCost: Number(l.unitCost) || 0 })) },
+        body: { supplierId, note, lines: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), unitCost: r2(l.unitCost || 0) })) },
       });
       toast('Purchase order created'); onSaved();
     } catch (err) { toast(err.message, 'err'); setBusy(false); }
@@ -205,7 +207,7 @@ function POForm({ onClose, onSaved }) {
             <thead><tr><th>Product</th><th className="num">Qty</th><th className="num">Unit cost (GH₵)</th><th className="num">Line total</th><th></th></tr></thead>
             <tbody>
               {lines.map((l, i) => {
-                const lineTotal = (Number(l.qty) || 0) * (Number(l.unitCost) || 0);
+                const lineTotal = (Number(l.qty) || 0) * r2(l.unitCost || 0);
                 return (
                   <tr key={i}>
                     <td>
@@ -215,7 +217,8 @@ function POForm({ onClose, onSaved }) {
                       </select>
                     </td>
                     <td><input type="number" min="0.001" step="any" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} required style={{ width: '5rem' }} /></td>
-                    <td><input type="number" min="0" step="0.01" value={l.unitCost} onChange={(e) => setLine(i, { unitCost: e.target.value })} required style={{ width: '7rem' }} /></td>
+                    <td><input type="number" min="0" step="any" value={l.unitCost} onChange={(e) => setLine(i, { unitCost: e.target.value })}
+                      onBlur={(e) => e.target.value && setLine(i, { unitCost: String(r2(e.target.value)) })} required style={{ width: '7rem' }} /></td>
                     <td className="num"><strong>{fmt(lineTotal)}</strong></td>
                     <td><button type="button" className="ghost" onClick={() => removeLine(i)} disabled={lines.length === 1}>✕</button></td>
                   </tr>
@@ -241,6 +244,7 @@ function POForm({ onClose, onSaved }) {
 function PODetail({ id, onClose, onReceive }) {
   const toast = useToast();
   const [po, setPo] = useState(null);
+  const unit = useStockUnit();
 
   useEffect(() => {
     api(`/purchase-orders/${id}`).then(setPo).catch((e) => toast(e.message, 'err'));
@@ -268,7 +272,7 @@ function PODetail({ id, onClose, onReceive }) {
                 <td className="num">{qtyFmt(l.qty)}</td>
                 <td className="num muted-cell">{fmt(l.unitCost)}</td>
                 <td className="num"><strong>{fmt(l.lineTotal)}</strong></td>
-                <td className="num">{l.product?.stock != null ? qtyFmt(l.product.stock) : '–'}</td>
+                <td className="num">{l.product?.stock != null ? stockText(l.product.stock, l.product, unit) : '–'}</td>
               </tr>
             ))}
             <tr className="sum">

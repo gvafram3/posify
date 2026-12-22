@@ -14,7 +14,7 @@ export function dashboardExtras({ products = [], owing = [], recent = [], users 
       retailValue: r2(live.reduce((t, p) => t + Math.max(p.stock, 0) * (p.retailPrice || 0), 0)),
       lowCount: low.filter((p) => p.stock > 0).length,
       outCount: low.filter((p) => p.stock <= 0).length,
-      low: low.slice(0, 8).map((p) => ({ id: String(p._id), name: productLabel(p), sku: p.sku, stock: p.stock, reorderLevel: p.reorderLevel || 0, image: p.image?.url || null })),
+      low: low.slice(0, 8).map((p) => ({ id: String(p._id), name: productLabel(p), sku: p.sku, stock: p.stock, unitsPerPack: p.unitsPerPack || 1, packLabel: p.packLabel || '', reorderLevel: p.reorderLevel || 0, image: p.image?.url || null })),
     },
     debt: {
       total: r2(owing.reduce((t, c) => t + c.balance, 0)),

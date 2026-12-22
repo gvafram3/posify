@@ -46,6 +46,28 @@ router.get('/', requireAuth, asyncHandler(async (req, res) => {
   res.json(await query);
 }));
 
+// Categories live on the products, one each, so a category with no products left simply no longer exists.
+const inCategory = (name) => (name === 'General' ? { $in: ['General', '', null] } : name); // no category counts as General
+router.get('/categories', requireAuth, asyncHandler(async (_req, res) => {
+  const rows = await Product.aggregate([
+    { $group: { _id: { $cond: [{ $in: [{ $ifNull: ['$category', ''] }, ['']] }, 'General', '$category'] }, count: { $sum: 1 } } },
+    { $sort: { _id: 1 } },
+  ]);
+  res.json(rows.map((r) => ({ name: r._id, count: r.count })));
+}));
+
+// Delete a category: its products move to another one (never left without, never deleted).
+router.post('/categories/delete', requireAuth, requireOwner, asyncHandler(async (req, res) => {
+  const text = (v) => (typeof v === 'string' ? v.trim().slice(0, 60) : '');
+  const name = text(req.body?.name); const moveTo = text(req.body?.moveTo);
+  if (!name) throw new SaleError('Choose the category to delete');
+  if (!moveTo || moveTo.toLowerCase() === name.toLowerCase()) throw new SaleError('Choose another category for its products');
+  const r = await Product.updateMany({ category: inCategory(name) }, { $set: { category: moveTo } });
+  if (!r.matchedCount) throw new SaleError('That category no longer exists', 404);
+  audit({ req, action: 'product.category', target: name, detail: { movedTo: moveTo, products: r.modifiedCount } });
+  res.json({ moved: r.modifiedCount });
+}));
+
 // Bulk import from a spreadsheet saved as CSV. The browser sends the header row and the cell rows as arrays
 // (so spreadsheet titles never become object keys). dryRun checks everything and reports; without it the rows are written.
 const MAX_IMPORT_ROWS = 2000;
@@ -156,6 +178,13 @@ router.patch('/:id', requireAuth, requireOwner, asyncHandler(async (req, res) =>
   const update = { $set: set };
   const product = await Product.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after', runValidators: true });
   if (!product) return res.status(404).json({ error: 'Product not found' });
+  // Sizes and colours of one product share its category, so the product is never in two at once.
+  if (set.category !== undefined && (product.size || product.color)) {
+    await Product.updateMany(
+      { _id: { $ne: product._id }, name: new RegExp(`^${escapeRegex(product.name)}$`, 'i'), $or: [{ size: { $nin: ['', null] } }, { color: { $nin: ['', null] } }] },
+      { $set: { category: product.category } },
+    );
+  }
   // Log price changes explicitly so they are easy to filter in the audit log.
   const priceKeys = ['costPrice', 'retailPrice', 'wholesalePrice', 'packRetailPrice', 'packWholesalePrice'];
   const priceChanged = priceKeys.some((k) => set[k] !== undefined);

@@ -18,7 +18,9 @@ import Shifts from './pages/Shifts.jsx';
 import Suppliers from './pages/Suppliers.jsx';
 import Expenses from './pages/Expenses.jsx';
 import { QueueBadge, QueuePanel } from './pages/OfflineQueue.jsx';
-import { SHOP_NAME, productLabel, qtyFmt } from './format.js';
+import { SHOP_NAME, productLabel } from './format.js';
+import { stockText } from './bulk.js';
+import { useStockUnit } from './stockUnit.jsx';
 import { useOfflineSync } from './offlineSync.js';
 import { TableSkeleton } from './ui.jsx';
 import { cacheGet, swrFetch } from './cache.js';
@@ -63,6 +65,7 @@ const writePref = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } ca
 function StockBell() {
   const [list, setList] = useState(() => cacheGet('/products?all=1&q='));
   const [open, setOpen] = useState(false);
+  const unit = useStockUnit();
   useEffect(() => { swrFetch('/products?all=1&q=', { onData: setList, ttlMs: 60_000 }).catch(() => {}); }, []);
   const low = (list || []).filter((p) => p.active && p.stock <= p.reorderLevel).sort((a, b) => a.stock - b.stock);
   return (
@@ -79,7 +82,7 @@ function StockBell() {
             {low.slice(0, 8).map((p) => (
               <div key={p._id} className="bell-row">
                 <span>{productLabel(p)}</span>
-                <span className={p.stock <= 0 ? 'out' : 'low'}>{p.stock <= 0 ? 'Out' : `${qtyFmt(p.stock)} left`}</span>
+                <span className={p.stock <= 0 ? 'out' : 'low'}>{p.stock <= 0 ? 'Out' : `${stockText(p.stock, p, unit)} left`}</span>
               </div>
             ))}
             {low.length > 0 && <Link className="bell-more" to="/stock" onClick={() => setOpen(false)}>Restock in Stock →</Link>}

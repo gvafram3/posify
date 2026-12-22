@@ -28,7 +28,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
   assertId(req.params.id);
   const po = await PurchaseOrder.findById(req.params.id)
     .populate('supplier', 'name phone').populate('createdBy', 'name').populate('receivedBy', 'name')
-    .populate('lines.product', 'name sku stock costPrice');
+    .populate('lines.product', 'name sku stock costPrice unitsPerPack packLabel');
   if (!po) return res.status(404).json({ error: 'Purchase order not found' });
   res.json(po);
 }));

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Minus, Plus, Printer, Search, X } from 'lucide-react';
 import { Field, Modal, useToast } from './ui.jsx';
-import { SHOP_NAME, fmt, productLabel, qtyFmt } from './format.js';
-import { packName, packPriceFor, unitsOf } from './bulk.js';
+import { SHOP_NAME, fmt, productLabel } from './format.js';
+import { packName, packPriceFor, stockText, unitsOf } from './bulk.js';
+import { useStockUnit } from './stockUnit.jsx';
 import { LABEL_SIZES, barcodeFits, isSheet, labelCode, labelsDocument, layoutLabels, sizeById } from './labels.js';
 
 /**
@@ -14,6 +15,7 @@ const loadSettings = () => { try { return JSON.parse(localStorage.getItem(SETTIN
 
 export default function LabelPrinter({ products = [], catalogue = [], onClose }) {
   const toast = useToast();
+  const unit = useStockUnit();
   const saved = loadSettings();
   const [showPrice, setShowPrice] = useState(saved.showPrice ?? true);
   const [rows, setRows] = useState(() => products.map((p) => ({ p, copies: 1, price: saved.showPrice ?? true })));
@@ -64,7 +66,7 @@ export default function LabelPrinter({ products = [], catalogue = [], onClose })
               <ul className="lp-matches">
                 {matches.map((p) => (
                   <li key={p._id}><button type="button" onClick={() => { setRows((rs) => [...rs, { p, copies: 1, price: showPrice }]); setQ(''); }}>
-                    <strong>{productLabel(p)}</strong><small>{p.sku} · {qtyFmt(p.stock)} in stock</small>
+                    <strong>{productLabel(p)}</strong><small>{p.sku} · {stockText(p.stock, p, unit)} in stock</small>
                   </button></li>
                 ))}
               </ul>

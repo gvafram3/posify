@@ -11,6 +11,9 @@ const schema = new mongoose.Schema(
     tempPassword: { type: String, default: null, select: false },
     tempPasswordSetAt: { type: Date, default: null },
     ownerPasswordChangedAt: { type: Date, default: null },
+    // SMS and WhatsApp to customers about credit sales (lib/messenger.js). Switched on by the platform admin only.
+    creditMessages: { type: Boolean, default: false },
+    smsSender: { type: String, trim: true, maxlength: 11, default: '' }, // name the SMS comes from; empty = SMS_SENDER
     notes: { type: String, trim: true, maxlength: 300, default: '' },
   },
   { timestamps: true },

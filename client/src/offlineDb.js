@@ -3,10 +3,12 @@
  *
  * Object stores
  *   sale_queue  : queued sales waiting to sync
- *     { id (autoIncrement PK), queuedAt, payload, status:'pending'|'error', error? }
- *   product_cache : last-known product list
- *     { id: 'all', data: Product[], cachedAt }
+ *     { id (autoIncrement PK), queuedAt, owner: { user, name, shop } (who made it), payload, status:'pending'|'error', error? }
+ *   product_cache : last-known product and customer lists
+ *     { id: 'all' | 'customers', data: [], cachedAt }
  */
+
+import { getSession } from './session.js';
 
 const DB_NAME = 'pos_offline';
 const DB_VERSION = 1;
@@ -39,15 +41,21 @@ function req(idbRequest) {
 
 // ── Sale queue ────────────────────────────────────────────────────────────────
 
+// Tells every part of the app showing the queue that it changed.
+const changed = () => window.dispatchEvent(new Event('pos:queue'));
+const ownerNow = () => { const s = getSession(); return s?.user ? { user: s.user._id, name: s.user.name, shop: s.shop?.id ?? null } : null; };
+
 export async function enqueueSale(payload) {
   const db = await open();
   const tx = db.transaction('sale_queue', 'readwrite');
   const id = await req(tx.objectStore('sale_queue').add({
     queuedAt: new Date().toISOString(),
+    owner: ownerNow(), // only sent while this person is signed in, so it is recorded under the right name and shop
     payload,
     status: 'pending',
     error: null,
   }));
+  changed();
   return id;
 }
 
@@ -86,6 +94,20 @@ export async function retryQueued(id) {
   return req(store.put(item));
 }
 
+// The owner sends a sale made by someone else in the shop (e.g. a cashier who has left). It is recorded under the
+// owner's name, with a note of who made it.
+export async function takeOverQueued(id) {
+  const db = await open();
+  const store = db.transaction('sale_queue', 'readwrite').objectStore('sale_queue');
+  const item = await req(store.get(id));
+  if (!item) return;
+  if (item.owner?.name) item.payload = { ...item.payload, note: `Sold offline by ${item.owner.name}` };
+  item.owner = ownerNow();
+  item.status = 'pending';
+  item.error = null;
+  return req(store.put(item));
+}
+
 // ── Product cache ─────────────────────────────────────────────────────────────
 
 export async function cacheProducts(products) {
@@ -95,6 +117,16 @@ export async function cacheProducts(products) {
       .objectStore('product_cache')
       .put({ id: 'all', data: products, cachedAt: new Date().toISOString() }),
   );
+}
+
+export async function cacheCustomers(customers) {
+  const db = await open();
+  return req(db.transaction('product_cache', 'readwrite').objectStore('product_cache')
+    .put({ id: 'customers', data: customers, cachedAt: new Date().toISOString() }));
+}
+export async function getCachedCustomers() {
+  const db = await open();
+  return (await req(db.transaction('product_cache', 'readonly').objectStore('product_cache').get('customers'))) ?? null;
 }
 
 export async function getCachedProducts() {

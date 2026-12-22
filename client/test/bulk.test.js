@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pieceUnitPrice, packSpecificPrice, packPriceFor, lineGross, toPiecePrice, toPackPrice, toPieces, toPacks, breakdown, unitsOf, hasPack, packName } from '../src/bulk.js';
+import { pieceUnitPrice, packSpecificPrice, packPriceFor, lineGross, toPiecePrice, toPackPrice, toPieces, toPacks, breakdown, unitsOf, hasPack, packName, stockText, variantsStockText } from '../src/bulk.js';
 
 test('carton prices convert to per-piece and back', () => {
   assert.equal(toPiecePrice(120, 12), 10);
@@ -60,4 +60,17 @@ test('a product with no pack size ignores pack prices', () => {
   const p = { unitsPerPack: 1, retailPrice: 60, packRetailPrice: 5 };
   assert.equal(packSpecificPrice(p), null);
   assert.equal(lineGross(p, 'pack', 2), 120);
+});
+
+test('what is left, in packs (default) or pieces', () => {
+  const ctn = { unitsPerPack: 12, packLabel: 'ctn' };
+  assert.equal(stockText(63, ctn), '5 ctn + 3 pcs');
+  assert.equal(stockText(60, ctn), '5 ctn');
+  assert.equal(stockText(3, ctn), '3 pcs');
+  assert.equal(stockText(63, ctn, 'piece'), '63 pcs');
+  assert.equal(stockText(20, { unitsPerPack: 1 }), '20');
+  // 11 + 11 loose pieces of two sizes are not a carton
+  assert.equal(variantsStockText([{ ...ctn, stock: 23 }, { ...ctn, stock: 11 }]), '1 ctn + 22 pcs');
+  assert.equal(variantsStockText([{ ...ctn, stock: 12 }, { unitsPerPack: 6, packLabel: 'box', stock: 6 }]), '18 pcs');
+  assert.equal(variantsStockText([{ stock: 4 }, { stock: 3 }]), '7');
 });

@@ -12,6 +12,7 @@ import { checkPassword } from '../lib/password.js';
 import { seal, open, tempPassword } from '../lib/secretBox.js';
 import { audit } from '../lib/audit.js';
 import { config } from '../config.js';
+import { messagingReady } from '../lib/messenger.js';
 import { clearShopSales, salesDataSummary } from '../lib/clearSales.js';
 
 /**
@@ -55,6 +56,8 @@ const view = (shop, owner) => ({
   name: shop.name,
   active: shop.active,
   notes: shop.notes,
+  creditMessages: Boolean(shop.creditMessages),
+  smsSender: shop.smsSender || '',
   createdAt: shop.createdAt,
   owner: owner ? { id: owner._id, name: owner.name, username: owner.username, active: owner.active } : null,
   // Readable only until the owner sets their own password; after that it no longer exists.
@@ -69,6 +72,9 @@ router.get('/shops', asyncHandler(async (_req, res) => {
   const byId = new Map(owners.map((o) => [String(o._id), o]));
   res.json(shops.map((s) => view(s, byId.get(String(s.owner)))));
 }));
+
+// Whether the SMS and WhatsApp keys are set on the server (shown when switching messages on for a shop).
+router.get('/messaging', (_req, res) => res.json(messagingReady()));
 
 const cleanName = (v, label) => {
   const s = typeof v === 'string' ? v.trim() : '';
@@ -110,6 +116,11 @@ router.patch('/shops/:id', asyncHandler(async (req, res) => {
   if (req.body?.name !== undefined) set.name = cleanName(req.body.name, 'Shop name');
   if (req.body?.notes !== undefined) set.notes = String(req.body.notes).slice(0, 300);
   if (req.body?.active !== undefined) set.active = Boolean(req.body.active);
+  if (req.body?.creditMessages !== undefined) set.creditMessages = Boolean(req.body.creditMessages);
+  if (req.body?.smsSender !== undefined) {
+    set.smsSender = String(req.body.smsSender ?? '').trim();
+    if (!/^[A-Za-z0-9 ]{0,11}$/.test(set.smsSender)) throw new SaleError('SMS sender name: up to 11 letters, numbers or spaces');
+  }
   const shop = await Shop.findByIdAndUpdate(req.params.id, { $set: set }, { returnDocument: 'after' }).select('+tempPassword');
   if (!shop) return res.status(404).json({ error: 'Shop not found' });
   forgetShop(shop._id); // suspensions apply on the shop's very next request

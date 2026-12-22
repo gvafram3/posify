@@ -1324,3 +1324,33 @@ tr.clickable { cursor: pointer; }
 
 /* Products without a barcode yet */
 .barcode-missing { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; padding: .6rem .9rem; margin: 0 0 1rem; border-radius: 10px; background: #FFF6E5; color: #7A4B00; font-size: .9rem; border: 1px solid #F5DDAE; }
+
+/* Stock in packs or pieces */
+.view-toggle.unit-toggle { flex-shrink: 0; }
+.view-toggle.unit-toggle button { width: auto; padding: 0 .65rem; font-size: .8rem; }
+.stock-unit-row { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .8rem; font-size: .85rem; color: var(--muted); }
+/* Categories */
+.cat-new { display: flex; gap: .5rem; }
+.cat-new button { flex-shrink: 0; font-size: .82rem; }
+.cat-list { list-style: none; margin: 0; padding: 0; }
+.cat-list li { padding: .6rem 0; border-bottom: 1px solid #EEF1F4; }
+.cat-line { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.5rem; }
+.cat-line span { min-width: 0; overflow-wrap: anywhere; }
+.cat-line small { display: block; }
+.cat-line button { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.cat-remove { margin-top: .5rem; padding: .8rem; border-radius: 8px; background: #F7F8FA; }
+/* SMS and WhatsApp */
+.msg-note { margin: .6rem 0 0; font-size: .88rem; color: var(--green); }
+.msg-note.warn { color: var(--red); }
+.adm-msg-on { display: flex; align-items: center; gap: .4rem; margin: .6rem 0 0; font-size: .82rem; font-weight: 600; color: var(--green); }
+.adm-msg-check { white-space: normal; align-items: flex-start; margin-bottom: .9rem; }
+.adm-msg-check small { display: block; }
+.prow-left { display: none; }
+@media (max-width: 640px) {
+  .prow .prow-left { display: block; align-self: flex-start; margin-top: .2rem; }
+  .cat-row { flex-wrap: wrap; justify-content: flex-end; }
+  .cat-row .cat-tabs { flex-basis: 100%; }
+  .cat-row .sell-view { margin-left: 0; }
+}
+.stock-badge { white-space: nowrap; }
+@media (max-width: 640px) { .dt-bar-end { flex-wrap: wrap; } .dt-bar-end .view-toggle { flex: 0 0 auto; } }

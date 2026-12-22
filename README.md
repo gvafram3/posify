@@ -75,6 +75,39 @@ npm run import-products -- --shop "Client shop name" --file products.csv --apply
 ```
 Add `--update` to update products whose SKU already exists instead of skipping them. On cPanel, run it inside the app's virtual environment from the app folder.
 
+## Categories
+
+A product has one category, chosen from the ones in use or typed in with *Add another category*. A category exists only
+while a product is in it: when its last product moves away, it is gone. **Products > Categories** lists them; deleting one
+moves its products to another. All sizes and colours of a product share its category.
+
+## SMS and WhatsApp (credit sales)
+
+Only for the shops you switch on: `/admin` > the shop's *Edit* > **SMS and WhatsApp for credit sales**. The customer needs a phone number.
+
+| When | Customer gets |
+|---|---|
+| A credit sale is recorded | SMS: items, total, paid now, what is owed |
+| They pay (part or all) | SMS: amount received, balance left |
+| That payment finishes paying a sale | the official receipt (PDF) on WhatsApp |
+
+Payments are not tied to one sale, so they clear the oldest credit sale first. Messages are sent in the background: a
+provider problem never blocks a sale. Temporary failures are tried again after 1, 5 and 30 minutes. Every message sent
+or refused is in the shop's Audit log. Messages are deleted after 90 days.
+
+**SMS (mNotify):** in your mNotify (BMS) account, keep SMS credit topped up, register a sender name and wait for its
+approval, create an API key, then set `MNOTIFY_API_KEY` and `SMS_SENDER` on the server and restart. A shop can have its own registered sender name, set in `/admin`.
+
+**WhatsApp (Meta Cloud API):** in Meta Business, add WhatsApp to an app and register a phone number for it. All shops
+send from this one number; the message names the shop. Then:
+1. Create a message template: category *Utility*, header *Document*, body with 4 variables, for example:
+   `Hello {{1}}, your official receipt ({{2}}) is attached. We received {{3}}. Thank you for shopping at {{4}}.`
+   ({{1}} customer, {{2}} receipt number, {{3}} amount paid, {{4}} shop.) Wait for Meta to approve it.
+2. Set `WHATSAPP_TOKEN` (a permanent system-user token), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE` (its name) and
+   `WHATSAPP_TEMPLATE_LANG` (its language code, e.g. `en`), then restart.
+
+Either service works without the other; one with no keys is simply not used.
+
 ## Passwords
 
 - **Change your own:** profile menu (top right), then *Change password*. Every other device you were signed in on is signed out.

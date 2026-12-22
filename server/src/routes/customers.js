@@ -12,6 +12,7 @@ import { toCsv } from '../lib/csv.js';
 import CreditNote from '../models/CreditNote.js';
 import { buildStatement, netMovement } from '../lib/statement.js';
 import { audit } from '../lib/audit.js';
+import { notifyPayment } from '../lib/messenger.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -98,7 +99,8 @@ router.post('/:id/payments', asyncHandler(async (req, res) => {
     note: typeof req.body.note === 'string' ? req.body.note.slice(0, 200) : undefined, user: req.user._id,
   });
   audit({ req, action: 'customer.payment', target: customer.name, targetId: customer._id, detail: { amount, method: req.body.method } });
-  res.status(201).json({ customer, payment });
+  const messaging = await notifyPayment({ shop: req.shop, customer, payment });
+  res.status(201).json({ customer, payment, messaging });
 }));
 
 export default router;

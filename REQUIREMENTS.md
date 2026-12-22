@@ -47,6 +47,7 @@ Update the boxes as you test and deliver.
 - [~] Track what each customer owes
 - [~] Record a payment from a customer; cashier picks how they paid; cannot overpay the balance
 - [x] Customer statements
+- [~] SMS on credit sales and repayments, and the official receipt on WhatsApp once paid, for shops switched on in /admin (tested against stand-ins, not yet with real mNotify / Meta accounts)
 
 ## 4. Users and security
 - [~] Sign in with username and password (bcrypt, JWT, login rate limit)

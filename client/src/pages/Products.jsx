@@ -8,8 +8,9 @@ import { CLOTHING_SIZES, compareSizes, groupProducts, uniqueSorted } from '../va
 import ProductImportModal from './ProductImport.jsx';
 import DataTable from '../DataTable.jsx';
 import LabelPrinter from '../LabelPrinter.jsx';
-import { LayoutGrid, List, Pencil, Tag } from 'lucide-react';
-import { packName, packPriceFor, packSpecificPrice, toPackPrice, toPiecePrice, toPieces, unitsOf } from '../bulk.js';
+import { LayoutGrid, List, Pencil, Tag, Trash2 } from 'lucide-react';
+import { packName, packPriceFor, packSpecificPrice, stockText, toPackPrice, toPiecePrice, toPieces, unitsOf, variantsStockText } from '../bulk.js';
+import { StockUnitToggle, useStockUnit } from '../stockUnit.jsx';
 
 const blank = { name: '', size: '', color: '', sku: '', barcode: '', category: 'General', costPrice: '', retailPrice: '', packRetailPrice: '', reorderLevel: 0, stock: 0, unitsPerPack: 1, packLabel: '' };
 
@@ -21,6 +22,9 @@ export default function Products() {
   const nav = useLocation();
   useEffect(() => { if (nav.state?.q) setQ(nav.state.q); }, [nav.state]); // search handed over from the top bar
   const [low, setLow] = useState(false);
+  const stockUnit = useStockUnit();
+  const [cats, setCats] = useState(() => cacheGet('/products/categories') ?? []); // [{ name, count }], only ones with products
+  const [managing, setManaging] = useState(false);
   const [edit, setEdit] = useState(null);
   const [importing, setImporting] = useState(false);
   const [styleKey, setStyleKey] = useState(null); // a product with sizes/colours, opened to see them all
@@ -34,6 +38,7 @@ export default function Products() {
     const key = view === 'list' ? '/products?all=1&q=' : `/products?all=1&q=${encodeURIComponent(q)}${low ? '&lowStock=1' : ''}`;
     swrFetch(key, { onData: setList, onRefreshing: setRefreshing, ttlMs: 60_000 })
       .catch((e) => toast(e.message, 'err'));
+    swrFetch('/products/categories', { onData: setCats, ttlMs: 60_000 }).catch(() => {});
   }, [q, low, view, toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -43,12 +48,13 @@ export default function Products() {
   const knownSizes = [...new Set([...COMMON_SIZES, ...list.map((x) => x.size).filter(Boolean)])];
   const knownColors = uniqueSorted([...COMMON_COLORS, ...list.map((x) => x.color)], (a, b) => a.localeCompare(b));
   const lowCount = list.filter((p) => p.active && p.stock <= p.reorderLevel).length;
-  const toggle = (
+  const toggle = (<>
+    <StockUnitToggle />
     <div className="view-toggle" role="group" aria-label="View">
       <button type="button" className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} aria-label="List" aria-pressed={view === 'list'}><List size={17} /></button>
       <button type="button" className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')} aria-label="Cards" aria-pressed={view === 'grid'}><LayoutGrid size={17} /></button>
     </div>
-  );
+  </>);
   const setActive = async (rows, active, clear) => {
     try {
       for (const p of rows) if (p.active !== active) await api(`/products/${p._id}`, { method: 'PATCH', body: { active } });
@@ -73,7 +79,7 @@ export default function Products() {
     { key: 'units', label: 'Pieces per pack', align: 'num', hidden: true, value: (p) => (unitsOf(p) > 1 ? unitsOf(p) : '') },
     { key: 'costPrice', label: 'Cost', align: 'num', className: 'muted-cell', render: (p) => fmt(p.costPrice) },
     { key: 'stock', label: 'In stock', align: 'num', render: (p) => (
-      <span className={`stock-badge${stockState(p) === 'out' ? ' out' : stockState(p) === 'low' ? ' low' : ''}`}>{p.stock <= 0 ? 'Out' : qtyFmt(p.stock)}</span>
+      <span className={`stock-badge${stockState(p) === 'out' ? ' out' : stockState(p) === 'low' ? ' low' : ''}`}>{p.stock <= 0 ? 'Out' : stockText(p.stock, p, stockUnit)}</span>
     ) },
     { key: 'active', label: 'Status', value: (p) => (p.active ? 'Active' : 'Hidden'), render: (p) => <span className={`badge ${p.active ? 'badge-green' : 'badge-plain'}`}>{p.active ? 'Active' : 'Hidden'}</span> },
     { key: 'acts', label: '', sortable: false, export: false, render: (p) => (
@@ -108,12 +114,13 @@ export default function Products() {
               <button onClick={() => setLabels(rows)}><Tag size={14} /> Print labels</button>
             </>
           )}
-          actions={<>{toggle}<button onClick={() => setLabels([])}><Tag size={15} /> Labels</button><button onClick={() => setImporting(true)}>Import</button><button className="primary" onClick={() => setEdit(blank)}>Add product</button></>}
+          actions={<>{toggle}<button onClick={() => setLabels([])}><Tag size={15} /> Labels</button><button onClick={() => setManaging(true)}>Categories</button><button onClick={() => setImporting(true)}>Import</button><button className="primary" onClick={() => setEdit(blank)}>Add product</button></>}
         />
+        {managing && <CategoriesModal cats={cats} onClose={() => setManaging(false)} onChanged={load} />}
         {importing && <ProductImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); load(); }} />}
         {labels && <LabelPrinter products={labels} catalogue={list} onClose={() => setLabels(null)} />}
         {edit && (
-          <ProductForm key={edit._id || 'new'} onLabel={(p) => { setEdit(null); setLabels([p]); }} p={edit} sizes={knownSizes} colors={knownColors}
+          <ProductForm key={edit._id || 'new'} onLabel={(p) => { setEdit(null); setLabels([p]); }} p={edit} sizes={knownSizes} colors={knownColors} categories={cats.map((c) => c.name)}
             onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }}
             onAddSize={(from) => setEdit({ ...blank, ...from, _id: undefined, size: '', color: '', sku: '', barcode: '', stock: 0, image: undefined, active: true,
               addingTo: items.find((i) => i.type === 'style' && i.variants.some((v) => v._id === from._id)) || { variants: [from] } })} />
@@ -136,6 +143,7 @@ export default function Products() {
         <div className="toolbar-buttons">
           {toggle}
           <button onClick={() => setLabels([])}><Tag size={15} /> Labels</button>
+          <button onClick={() => setManaging(true)}>Categories</button>
           <button onClick={() => setImporting(true)}>Import</button>
           <button className="primary" onClick={() => setEdit(blank)}>Add product</button>
         </div>
@@ -159,7 +167,7 @@ export default function Products() {
               </div>
               <div className="product-card-footer">
                 <span className={`stock-badge${item.stock <= 0 ? ' out' : item.variants.some((v) => v.active && v.stock <= v.reorderLevel) ? ' low' : ''}`}>
-                  {item.stock <= 0 ? 'Out of stock' : `${qtyFmt(item.stock)} in stock`}
+                  {item.stock <= 0 ? 'Out of stock' : `${variantsStockText(item.variants, stockUnit)} in stock`}
                 </span>
                 {item.category && item.category !== 'General' && <span className="product-card-cost">{item.category}</span>}
               </div>
@@ -187,7 +195,7 @@ export default function Products() {
               </div>
               <div className="product-card-footer">
                 <span className={`stock-badge${p.stock <= 0 ? ' out' : p.stock <= p.reorderLevel ? ' low' : ''}`}>
-                  {p.stock <= 0 ? 'Out of stock' : `${qtyFmt(p.stock)} in stock`}
+                  {p.stock <= 0 ? 'Out of stock' : `${stockText(p.stock, p, stockUnit)} in stock`}
                 </span>
                 <span className="product-card-cost">Cost {fmt(unitsOf(p) > 1 ? toPackPrice(p.costPrice, unitsOf(p)) : p.costPrice)}{unitsOf(p) > 1 ? ` / ${packName(p)}` : ''}</span>
               </div>
@@ -201,6 +209,7 @@ export default function Products() {
         )}
       </div>
 
+      {managing && <CategoriesModal cats={cats} onClose={() => setManaging(false)} onChanged={load} />}
       {importing && <ProductImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); load(); }} />}
       {labels && <LabelPrinter products={labels} catalogue={list} onClose={() => setLabels(null)} />}
       {openStyle && !edit && (
@@ -215,6 +224,7 @@ export default function Products() {
           p={edit}
           sizes={knownSizes}
           colors={knownColors}
+          categories={cats.map((c) => c.name)}
           onClose={() => setEdit(null)}
           onSaved={() => { setEdit(null); load(); }}
           // More sizes/colours of this product: the details are copied; only the new sizes, colours and stock are asked for.
@@ -268,6 +278,7 @@ function ChipsInput({ values, onChange, suggestions = [], quick = [], placeholde
 // Every size and colour of one product: tap one to edit it, set one price for all, or add more sizes/colours.
 function StyleView({ style, onClose, onEdit, onAddMore, onChanged, onLabels }) {
   const toast = useToast();
+  const unit = useStockUnit();
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [busy, setBusy] = useState(false);
@@ -286,7 +297,7 @@ function StyleView({ style, onClose, onEdit, onAddMore, onChanged, onLabels }) {
   };
   return (
     <Modal title={style.name} onClose={onClose} wide>
-      <p className="hint style-sum">{style.variants.length} sizes/colours · {qtyFmt(style.stock)} in stock{style.category && style.category !== 'General' ? ` · ${style.category}` : ''}</p>
+      <p className="hint style-sum">{style.variants.length} sizes/colours · {variantsStockText(style.variants, unit)} in stock{style.category && style.category !== 'General' ? ` · ${style.category}` : ''}</p>
       <div className="tablewrap">
         <table>
           <thead><tr><th>Size</th><th>Colour</th><th>SKU</th><th className="num">Price</th><th className="num">In stock</th></tr></thead>
@@ -297,7 +308,7 @@ function StyleView({ style, onClose, onEdit, onAddMore, onChanged, onLabels }) {
                 <td>{v.color || '—'}</td>
                 <td className="muted-cell">{v.sku}{!v.active && ' · hidden'}</td>
                 <td className="num">{fmt(v.retailPrice)}</td>
-                <td className={`num${v.stock <= v.reorderLevel ? ' owes' : ''}`}>{qtyFmt(v.stock)}</td>
+                <td className={`num${v.stock <= v.reorderLevel ? ' owes' : ''}`}>{stockText(v.stock, v, unit)}</td>
               </tr>
             ))}
           </tbody>
@@ -317,7 +328,71 @@ function StyleView({ style, onClose, onEdit, onAddMore, onChanged, onLabels }) {
   );
 }
 
-function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose, onSaved, onAddSize, onLabel }) {
+// The categories in use, plus "Add another category" to type a new one. A product has exactly one: choosing another
+// replaces it, and a category left with no products disappears by itself.
+const NEW_CATEGORY = '\u0000new';
+function CategorySelect({ value, onChange, categories }) {
+  const [adding, setAdding] = useState(categories.length === 0);
+  if (adding) {
+    return (
+      <span className="cat-new">
+        <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={60} required placeholder="Name of the new category" aria-label="New category" autoComplete="off" autoFocus={categories.length > 0} />
+        {categories.length > 0 && <button type="button" onClick={() => { setAdding(false); onChange(''); }}>Choose from list</button>}
+      </span>
+    );
+  }
+  return (
+    <select value={value} required aria-label="Category" onChange={(e) => { if (e.target.value === NEW_CATEGORY) { setAdding(true); onChange(''); } else onChange(e.target.value); }}>
+      <option value="" disabled>Choose a category</option>
+      {(value && !categories.includes(value) ? [value, ...categories] : categories).map((c) => <option key={c} value={c}>{c}</option>)}
+      <option value={NEW_CATEGORY}>+ Add another category</option>
+    </select>
+  );
+}
+
+// Every category with how many products it has. Deleting one moves its products to another.
+function CategoriesModal({ cats, onClose, onChanged }) {
+  const toast = useToast();
+  const [removing, setRemoving] = useState(null); // category name
+  const [moveTo, setMoveTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const start = (name) => { setRemoving(name); setMoveTo(cats.find((c) => c.name !== name)?.name ?? ''); };
+  const remove = async (c) => {
+    setBusy(true);
+    try {
+      await api('/products/categories/delete', { method: 'POST', body: { name: c.name, moveTo } });
+      cacheInvalidatePrefix('/products');
+      toast(`${c.name} deleted. ${c.count} product${c.count === 1 ? '' : 's'} moved to ${moveTo}`); setRemoving(null); onChanged();
+    } catch (e) { toast(e.message, 'err'); }
+    setBusy(false);
+  };
+  return (
+    <Modal title="Categories" onClose={onClose}>
+      <p className="hint">A category disappears by itself when its last product moves to another one. To add one, choose &quot;Add another category&quot; on a product.</p>
+      <ul className="cat-list">
+        {cats.map((c) => (
+          <li key={c.name}>
+            <div className="cat-line">
+              <span><strong>{c.name}</strong><small>{c.count} product{c.count === 1 ? '' : 's'}</small></span>
+              {cats.length > 1 && removing !== c.name && <button type="button" className="danger" onClick={() => start(c.name)} aria-label={`Delete ${c.name}`}><Trash2 size={15} /> Delete</button>}
+            </div>
+            {removing === c.name && (
+              <div className="cat-remove">
+                <Field label={`Move its ${c.count} product${c.count === 1 ? '' : 's'} to`}>
+                  <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>{cats.filter((x) => x.name !== c.name).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select>
+                </Field>
+                <div className="actions"><button type="button" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="danger" disabled={busy} onClick={() => remove(c)}>Delete category</button></div>
+              </div>
+            )}
+          </li>
+        ))}
+        {cats.length === 0 && <li className="hint">No categories yet.</li>}
+      </ul>
+    </Modal>
+  );
+}
+
+function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, categories = [], onClose, onSaved, onAddSize, onLabel }) {
   const toast = useToast();
   const isNew = !p._id;
   const adding = p.addingTo || null; // adding more sizes/colours to an existing product
@@ -327,6 +402,7 @@ function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose,
   const [comboStock, setComboStock] = useState({});
   const [f, setF] = useState(() => ({
     ...blank, ...p, barcode: p.barcode || '',
+    category: p === blank && categories.length && !categories.includes('General') ? '' : p.category || 'General',
     costPrice: p.costPrice ?? '', retailPrice: p.retailPrice ?? '',
     costPack: '',
     // The one pack price. For products saved before, this shows their old wholesale carton price, which is what a
@@ -337,6 +413,8 @@ function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose,
   const [busy, setBusy] = useState(false);
   const [pendingImage, setPendingImage] = useState(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // "oils" typed when "Oils" exists is the same category, not a second one.
+  const category = categories.find((c) => c.toLowerCase() === f.category.trim().toLowerCase()) ?? f.category.trim();
 
   const units = unitsOf({ unitsPerPack: f.unitsPerPack });
   const packed = units > 1;
@@ -377,7 +455,7 @@ function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose,
     if (newCombos.length === 0) return toast(combos.length ? 'Those sizes/colours already exist' : 'Add at least one size or colour', 'err');
     const toPcs = (v) => (packed && stockUnit === 'pack' ? toPieces(v || 0, units) : Number(v) || 0);
     const body = {
-      base: { name: f.name, sku: f.sku, category: f.category, costPrice: costPiece, retailPrice: retailPiece,
+      base: { name: f.name, sku: f.sku, category, costPrice: costPiece, retailPrice: retailPiece,
         packRetailPrice: packed ? num(f.packRetailPrice) ?? 0 : 0, reorderLevel: Number(f.reorderLevel) || 0, unitsPerPack: units, packLabel: f.packLabel.trim() },
       combos: newCombos.map((c) => ({ size: c.size, color: c.color, stock: toPcs(comboStock[c.key]) })),
     };
@@ -400,7 +478,7 @@ function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose,
     if (multi) return saveVariants();
     setBusy(true);
     const body = {
-      name: f.name, size: (f.size || '').trim(), color: (f.color || '').trim(), sku: f.sku, barcode: f.barcode, category: f.category,
+      name: f.name, size: (f.size || '').trim(), color: (f.color || '').trim(), sku: f.sku, barcode: f.barcode, category,
       costPrice: costPiece, retailPrice: retailPiece,
       packRetailPrice: packed ? num(f.packRetailPrice) ?? 0 : 0,
       // Retired: the pack price is the wholesale price. Clearing these stops older products' wholesale fields
@@ -489,7 +567,9 @@ function ProductForm({ p, sizes = COMMON_SIZES, colors = COMMON_COLORS, onClose,
           <input value={f.sku} onChange={set('sku')} required={!multi} />
         </Field>
         {!multi && <Field label="Barcode" hint="Scan the maker's barcode, or leave blank and Posify makes one"><input value={f.barcode} onChange={set('barcode')} /></Field>}
-        <Field label="Category"><input value={f.category} onChange={set('category')} /></Field>
+        <Field label="Category" hint={!isNew && (p.size || p.color) ? 'Changes it for every size and colour of this product' : undefined}>
+          <CategorySelect value={f.category} categories={categories} onChange={(v) => setF((x) => ({ ...x, category: v }))} />
+        </Field>
 
         {/* Pack size first, so the price fields below know what a pack is */}
         <Field label="Pieces per pack" hint="e.g. 12 for a carton of 12. Leave 1 if it is only sold by the piece"><input type="number" min="1" step="1" value={f.unitsPerPack} onChange={set('unitsPerPack')} /></Field>

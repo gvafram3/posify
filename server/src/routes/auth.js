@@ -14,6 +14,9 @@ const router = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Try again in 15 minutes' } });
 
+// What the app needs to know about the shop.
+const shopInfo = (shop) => ({ id: shop._id, name: shop.name, creditMessages: Boolean(shop.creditMessages) });
+
 // Compared against when the username does not exist, so response time doesn't reveal valid usernames.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
@@ -32,10 +35,10 @@ router.post('/login', limiter, asyncHandler(async (req, res) => {
   const shop = await loadShop(user.shop);
   if (!shop || !shop.active) return res.status(403).json({ error: 'This shop is suspended. Contact your provider', code: 'SHOP_SUSPENDED' });
   audit({ req, action: 'login.success', username: user.username, targetId: user._id, shop: user.shop });
-  res.json({ token: signToken(user), user, shop: { id: shop._id, name: shop.name } });
+  res.json({ token: signToken(user), user, shop: shopInfo(shop) });
 }));
 
-router.get('/me', requireAuthAllowingPasswordChange, (req, res) => res.json({ user: req.user, shop: { id: req.shop._id, name: req.shop.name } }));
+router.get('/me', requireAuthAllowingPasswordChange, (req, res) => res.json({ user: req.user, shop: shopInfo(req.shop) }));
 
 // The owner has chosen their own password: the temporary one the platform admin could see is deleted for good.
 async function retireTempPassword(user) {

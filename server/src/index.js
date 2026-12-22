@@ -8,6 +8,7 @@ import Shop from './models/Shop.js';
 import PlatformAdmin from './models/PlatformAdmin.js';
 import { migrateToShops } from './lib/migrate.js';
 import { checkPassword } from './lib/password.js';
+import { startMessenger } from './lib/messenger.js';
 
 await mongoose.connect(config.mongoUri);
 console.log('MongoDB connected');
@@ -69,6 +70,8 @@ if (process.env.RESET_OWNER_PASSWORD) {
 }
 
 const server = createApp().listen(config.port, () => console.log(`POS server on http://localhost:${config.port}`));
+
+startMessenger(); // credit-sale messages still waiting to go, and retries
 
 // Log stray promise errors instead of dying silently, and finish in-flight requests on shutdown.
 process.on('unhandledRejection', (err) => console.error('Unhandled rejection', err));

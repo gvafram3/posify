@@ -6,6 +6,9 @@ import { useAuth } from '../auth.jsx';
 import { Field, Modal, RefreshIndicator, TableSkeleton, useToast } from '../ui.jsx';
 import DataTable from '../DataTable.jsx';
 import { dateTime, fmt, METHODS, r2, todayStr } from '../format.js';
+import { messageNote } from '../messageNote.js';
+
+const STATEMENT_LABEL = { sale: 'Credit sale', return: 'Return', payment: 'Payment' };
 
 export default function Customers() {
   const { isOwner } = useAuth();
@@ -107,7 +110,11 @@ function PayForm({ c, onClose, onSaved }) {
   const [note, setNote] = useState('');
   const save = async (e) => {
     e.preventDefault();
-    try { await api(`/customers/${c._id}/payments`, { method: 'POST', body: { amount: Number(amount), method, note } }); toast('Payment recorded'); onSaved(); }
+    try {
+      const r = await api(`/customers/${c._id}/payments`, { method: 'POST', body: { amount: Number(amount), method, note } });
+      const m = messageNote(r.messaging, c.name);
+      toast(`Payment recorded${m ? `. ${m.text}` : ''}`, m && !m.ok ? 'err' : 'ok'); onSaved();
+    }
     catch (err) { toast(err.message, 'err'); }
   };
   return (
@@ -168,7 +175,7 @@ function StatementModal({ c, onClose }) {
               {data.statement.map((r, i) => (
                 <tr key={i}>
                   <td className="muted-cell">{dateTime(r.date)}</td>
-                  <td><span className={`badge ${r.type === 'sale' ? 'badge-red' : 'badge-green'}`}>{r.type === 'sale' ? 'Credit sale' : 'Payment'}</span></td>
+                  <td><span className={`badge ${r.type === 'sale' ? 'badge-red' : 'badge-green'}`}>{STATEMENT_LABEL[r.type] || r.type}</span></td>
                   <td><span className="receipt-no">{r.ref}</span></td>
                   <td className="num">{r.debit > 0 ? <span className="owes">{fmt(r.debit)}</span> : '–'}</td>
                   <td className="num">{r.credit > 0 ? <span style={{ color: 'var(--green)' }}>{fmt(r.credit)}</span> : '–'}</td>

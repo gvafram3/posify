@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Modal } from './ui.jsx';
-import { fmt, productLabel, qtyFmt } from './format.js';
+import { fmt, productLabel } from './format.js';
+import { variantsStockText } from './bulk.js';
+import { useStockUnit } from './stockUnit.jsx';
 import { findVariant, stockFor } from './variants.js';
 
 /**
@@ -9,6 +11,7 @@ import { findVariant, stockFor } from './variants.js';
  */
 export default function VariantPicker({ style, priceOf, onPick, onClose }) {
   const { sizes, colors, variants } = style;
+  const unit = useStockUnit();
   const inStock = (c) => stockFor(variants, { size: null, color: c }) > 0;
   const [color, setColor] = useState(() => (colors.length === 1 ? colors[0] : colors.length ? null : ''));
   const needColor = colors.length > 0 && color == null;
@@ -33,7 +36,7 @@ export default function VariantPicker({ style, priceOf, onPick, onClose }) {
                 const left = stockFor(variants, { size: null, color: c });
                 return (
                   <button key={c} type="button" className={`vchip${color === c ? ' on' : ''}`} disabled={!inStock(c)} onClick={() => pickColor(c)} aria-pressed={color === c}>
-                    <span>{c}</span><small>{left > 0 ? `${qtyFmt(left)} left` : 'Sold out'}</small>
+                    <span>{c}</span><small>{left > 0 ? `${variantsStockText(variants.filter((v) => (v.color || '').trim().toLowerCase() === c.trim().toLowerCase()), unit)} left` : 'Sold out'}</small>
                   </button>
                 );
               })}

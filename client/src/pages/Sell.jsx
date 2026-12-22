@@ -6,9 +6,11 @@ import { useAuth } from '../auth.jsx';
 import { Field, Modal, useToast } from '../ui.jsx';
 import Receipt from '../Receipt.jsx';
 import { dateTime, fmt, METHODS, newId, productLabel, qtyFmt, r2 } from '../format.js';
-import { cacheProducts, getCachedProducts } from '../offlineDb.js';
-import { lineGross, packName, packPriceFor, pieceUnitPrice, unitsOf } from '../bulk.js';
-import { useOfflineSync } from '../offlineSync.js';
+import { cacheCustomers, cacheProducts, getCachedCustomers, getCachedProducts } from '../offlineDb.js';
+import { lineGross, packName, packPriceFor, pieceUnitPrice, r3, stockText, unitsOf, variantsStockText } from '../bulk.js';
+import { StockUnitToggle, useStockUnit } from '../stockUnit.jsx';
+import { messageNote } from '../messageNote.js';
+import { isMine, useOfflineSync } from '../offlineSync.js';
 import { OpenShiftModal, CloseShiftModal } from './ShiftModals.jsx';
 import VariantPicker from '../VariantPicker.jsx';
 import { groupProducts } from '../variants.js';
@@ -34,7 +36,9 @@ function Thumb({ image, name, category, large, small }) {
 export default function Sell() {
   const toast = useToast();
   const { isOwner } = useAuth();
-  const { online, queue } = useOfflineSync();
+  const { online, queue: allQueued } = useOfflineSync();
+  const queue = allQueued.filter((i) => isMine(i));
+  const stockUnit = useStockUnit();
   const [cacheAge, setCacheAge] = useState(null);
   const [cartOpen, setCartOpen] = useState(false); // mobile only: cart slides up over the catalog
   // Start from the background-prefetched copies so the till is usable on the very first paint.
@@ -66,25 +70,35 @@ export default function Sell() {
   const searchRef = useRef(null);
 
   const loadShift = useCallback(() => {
-    api('/shifts/current').then(setShift).catch(() => setShift(null));
+    api('/shifts/current').then(setShift).catch((e) => { if (!e.network) setShift(null); }); // offline: not known, so say nothing
   }, []);
 
   const load = useCallback(async () => {
-    if (!navigator.onLine) {
-      const cached = await getCachedProducts();
-      if (cached) { setProducts(cached.data); setCacheAge(cached.cachedAt); }
-      return;
-    }
+    // The copies kept on this device: used with no internet, and when the phone only thinks it has some.
+    const fromDevice = async () => {
+      const [cached, people] = await Promise.all([getCachedProducts(), getCachedCustomers()]).catch(() => []);
+      if (people) setCustomers(people.data);
+      if (!cached) return false;
+      setProducts(cached.data); setCacheAge(cached.cachedAt);
+      return true;
+    };
+    if (!navigator.onLine) { await fromDevice(); return; }
     // Customers load alongside the products instead of after them.
-    api('/customers?q=').then((cs) => { cacheSet('/customers?q=', cs, 5 * 60_000); setCustomers(cs); }).catch(() => {});
+    api('/customers?q=').then((cs) => { cacheSet('/customers?q=', cs, 5 * 60_000); setCustomers(cs); cacheCustomers(cs).catch(() => {}); }).catch(() => {});
     try {
-      const ps = await api('/products');
+      const ps = await api('/products', { timeoutMs: 15_000 });
       cacheSet('/products', ps, 5 * 60_000);
       setProducts(ps);
       setCacheAge(null);
       cacheProducts(ps).catch(() => {});
-    } catch (e) { toast(e.message, 'err'); }
+    } catch (e) { if (!(e.network && await fromDevice())) toast(e.message, 'err'); }
   }, [toast]);
+  // Queued sales have just reached the server: show the real stock again.
+  useEffect(() => {
+    const onSynced = () => { ['/products', '/customers', '/sales', '/reports'].forEach(cacheInvalidatePrefix); load(); };
+    window.addEventListener('pos:synced', onSynced);
+    return () => window.removeEventListener('pos:synced', onSynced);
+  }, [load]);
 
   const loadHeldCount = useCallback(() => {
     api('/held-sales').then((l) => setHeldCount(l.length)).catch(() => {});
@@ -178,7 +192,16 @@ export default function Sell() {
   };
 
   const done = (sale) => {
+    if (sale._offlineQueued) {
+      // Nothing can be refetched: take the pieces off the stock on this device, so the next sale cannot oversell it.
+      const sold = new Map(lines.map((l) => [l.id, l.pieceQty]));
+      const next = products.map((p) => (sold.has(p._id) ? { ...p, stock: Math.max(0, r3(p.stock - sold.get(p._id))) } : p));
+      setProducts(next); cacheSet('/products', next, 5 * 60_000); cacheProducts(next).catch(() => {});
+    }
+    const note = messageNote(sale.messaging, sale.customerName);
+    if (note) toast(note.text, note.ok ? 'ok' : 'err');
     setPaying(false); setCartOpen(false); setReceipt(sale); setCart([]); setOrderDiscount(''); setQ(''); setSaleCustomer('');
+    if (sale._offlineQueued) return;
     // The sale changed stock, balances and today's figures: drop stale copies so other screens refetch.
     ['/products', '/customers', '/sales', '/reports'].forEach(cacheInvalidatePrefix);
     load();
@@ -221,7 +244,7 @@ export default function Sell() {
         sub: [item.sizes.length ? item.sizes.slice(0, 5).join(' · ') + (item.sizes.length > 5 ? ' …' : '') : null,
           item.colors.length ? `${item.colors.length} colour${item.colors.length === 1 ? '' : 's'}` : null].filter(Boolean).join(' · '),
         price: <>{item.minPrice !== item.maxPrice && <small>from </small>}{fmt(item.minPrice)}</>,
-        stockText: count ? `${count} in sale` : item.stock <= 0 ? 'Sold out' : `${qtyFmt(item.stock)} left`,
+        stockText: count ? `${count} in sale` : item.stock <= 0 ? 'Sold out' : `${variantsStockText(item.variants, stockUnit)} left`,
         stockClass: count ? ' incart' : item.stock <= 0 ? ' out' : '',
       };
     }
@@ -232,7 +255,7 @@ export default function Sell() {
       key: p._id, id: p._id, name: p.name, category: p.category, image: p.image?.url, disabled: p.stock <= 0, onClick: () => add(p),
       sub: [p.size, p.color].filter(Boolean).join(' · ') || (p.unitsPerPack > 1 ? `${p.unitsPerPack} per ${packName(p)}` : ''),
       price: packed ? <>{fmt(packPriceFor(p))}<small> /{packName(p)}</small></> : fmt(priceOf(p)),
-      stockText: p.stock <= 0 ? 'Out' : `${qtyFmt(p.stock)} left`,
+      stockText: p.stock <= 0 ? 'Out' : `${stockText(p.stock, p, stockUnit)} left`,
       stockClass: p.stock <= 0 ? ' out' : p.stock <= p.reorderLevel ? ' low' : '',
       line: l ? `${qtyFmt(l.qty)}${l.unit === 'pack' ? ` ${packName(p)}` : ''}` : null,
     };
@@ -297,6 +320,7 @@ export default function Sell() {
               ))}
             </div>
           ) : <span />}
+            <StockUnitToggle />
             <div className="view-toggle sell-view" role="group" aria-label="Show products as">
               <button type="button" className={shownView === 'list' ? 'on' : ''} onClick={() => setView('list')} aria-label="List" aria-pressed={shownView === 'list'}><List size={17} /></button>
               <button type="button" className={shownView === 'grid' ? 'on' : ''} onClick={() => setView('grid')} aria-label="Photo cards" aria-pressed={shownView === 'grid'}><LayoutGrid size={17} /></button>
@@ -309,7 +333,7 @@ export default function Sell() {
             <li key={t.key} className={`prow${t.line || t.count ? ' in-cart' : ''}${t.disabled ? ' out' : ''}`}>
               <button className="prow-main" disabled={t.disabled} onClick={t.onClick}>
                 <Thumb image={t.image} name={t.name} category={t.category} small />
-                <span className="prow-text"><span className="prow-name">{t.name}</span>{t.sub && <span className="prow-sub">{t.sub}</span>}</span>
+                <span className="prow-text"><span className="prow-name">{t.name}</span>{t.sub && <span className="prow-sub">{t.sub}</span>}<span className={`pcard-stock prow-left${t.stockClass}`}>{t.stockText}</span></span>
                 <span className={`pcard-stock${t.stockClass}`}>{t.stockText}</span>
                 <span className="prow-price">{t.price}</span>
               </button>
@@ -566,6 +590,7 @@ function ResumeDrawer({ onClose, onResume, cartHasItems }) {
 
 function PayModal({ total, customers, initialCustomer = '', build, onDone, onClose, onCustomerAdded }) {
   const toast = useToast();
+  const { shop } = useAuth();
   const [rows, setRows] = useState([{ method: 'Cash', amount: String(total) }]);
   const [customerId, setCustomerId] = useState(initialCustomer);
   const [busy, setBusy] = useState(false);
@@ -579,6 +604,7 @@ function PayModal({ total, customers, initialCustomer = '', build, onDone, onClo
   const cash = r2(rows.filter((r) => r.method === 'Cash').reduce((s, r) => s + (Number(r.amount) || 0), 0));
   const overNonCash = change > cash;
   const needsCustomer = remaining > 0 && !customerId;
+  const buyer = customers.find((c) => c._id === customerId);
 
   const addRow = (method) => setRows((r) => [...r, { method, amount: remaining > 0 ? String(remaining) : '' }]);
   const setRow = (i, amount) => setRows((r) => r.map((x, j) => (j === i ? { ...x, amount } : x)));
@@ -613,6 +639,9 @@ function PayModal({ total, customers, initialCustomer = '', build, onDone, onClo
         customers={customers} value={customerId} onChange={setCustomerId} onAdded={onCustomerAdded}
         required={remaining > 0} owed={remaining}
       />
+      {shop?.creditMessages && remaining > 0 && buyer && (
+        <p className={`msg-note${buyer.phone ? '' : ' warn'}`}>{buyer.phone ? `The details will be sent by SMS to ${buyer.phone}.` : `${buyer.name} has no phone number, so no SMS will be sent.`}</p>
+      )}
       <div className="actions sticky-actions">
         <button className="primary big" disabled={busy || overNonCash || needsCustomer} onClick={submit}>
           {busy ? 'Saving…' : remaining > 0 ? 'Complete as credit sale' : 'Complete sale'}

@@ -11,7 +11,8 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { assertId, dayRange, num } from '../lib/validate.js';
 import { PAYMENT_METHODS, r2, r3 } from '../lib/money.js';
 import { priceSale, settlePayments, SaleError } from '../lib/pricing.js';
-import { planReturn } from '../lib/returns.js';
+import { netSale, planReturn } from '../lib/returns.js';
+import { notifyCreditSale } from '../lib/messenger.js';
 import { audit } from '../lib/audit.js';
 import { adjustBalance } from '../lib/balance.js';
 import { config } from '../config.js';
@@ -22,6 +23,8 @@ router.use(requireAuth);
 // Cashiers must not see what stock cost.
 const serialize = (sale, user) => {
   const o = sale.toObject ? sale.toObject() : sale;
+  // What the sale is worth after returns, and what is still on credit, counted as in Reports.
+  if (Array.isArray(o.items)) { const n = netSale(o); o.netTotal = n.net; o.creditLeft = o.status === 'voided' ? 0 : n.credit; }
   if (user.role !== 'owner' && Array.isArray(o.items)) o.items = o.items.map(({ costPrice, ...rest }) => rest);
   return o;
 };
@@ -69,6 +72,7 @@ router.post('/', asyncHandler(async (req, res) => {
   const decremented = [];
   let sale = null;
   let creditReserved = 0;
+  let totalOwed = null; // everything the customer owes once this sale is on their account
   try {
     for (const it of priced.items) {
       const updated = await Product.findOneAndUpdate(
@@ -86,6 +90,7 @@ router.post('/', asyncHandler(async (req, res) => {
       const reserved = await adjustBalance(customer._id, settled.balance, { maxBalance: customer.creditLimit });
       if (!reserved) throw new SaleError('This sale would put the customer over their credit limit', 409);
       creditReserved = settled.balance;
+      totalOwed = reserved.balance;
     }
 
     sale = await Sale.create({
@@ -128,7 +133,8 @@ router.post('/', asyncHandler(async (req, res) => {
     total: sale.total, items: sale.items.length, paid: sale.payments.map((p) => `${p.method} ${p.amount}`).join(', ') || 'credit',
     ...(sale.balance > 0 ? { onCredit: sale.balance } : {}), ...(sale.customerName ? { customer: sale.customerName } : {}),
   } });
-  res.status(201).json(serialize(sale, req.user));
+  const messaging = sale.balance > 0 ? await notifyCreditSale({ shop: req.shop, sale, customer, totalOwed }) : undefined;
+  res.status(201).json({ ...serialize(sale, req.user), messaging });
 }));
 
 const PAGE_SIZE = 200;

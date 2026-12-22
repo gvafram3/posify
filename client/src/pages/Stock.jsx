@@ -4,7 +4,8 @@ import { cacheGet, cacheInvalidatePrefix, swrFetch } from '../cache.js';
 import { Field, RefreshIndicator, TableSkeleton, useToast } from '../ui.jsx';
 import DataTable from '../DataTable.jsx';
 import { dateTime, fmt, productLabel, qtyFmt } from '../format.js';
-import { hasPack, packName, toPieces, toPiecePrice, toPackPrice, unitsOf } from '../bulk.js';
+import { hasPack, packName, r3, stockText, toPieces, toPiecePrice, toPackPrice, unitsOf } from '../bulk.js';
+import { StockUnitToggle, useStockUnit } from '../stockUnit.jsx';
 
 const MOVE_TYPE_CLASS = {
   sale: 'badge-red', void: 'badge-amber', return: 'badge-amber', receipt: 'badge-green',
@@ -14,6 +15,7 @@ const TABS = [['receive', 'Receive stock'], ['adjust', 'Adjust stock'], ['stockt
 
 export default function Stock() {
   const toast = useToast();
+  const unit = useStockUnit();
   const [tab, setTab] = useState('receive');
   const [products, setProducts] = useState(() => cacheGet('/products'));
   const [refreshing, setRefreshing] = useState(false);
@@ -46,7 +48,7 @@ export default function Stock() {
           {low.length > 0 && (
             <div className="stock-alert low">
               <strong>{low.length} running low:</strong>{' '}
-              {low.slice(0, 5).map((p) => `${productLabel(p)}: ${qtyFmt(p.stock)}`).join(', ')}{low.length > 5 ? `… +${low.length - 5} more` : ''}
+              {low.slice(0, 5).map((p) => `${productLabel(p)}: ${stockText(p.stock, p, unit)}`).join(', ')}{low.length > 5 ? `… +${low.length - 5} more` : ''}
             </div>
           )}
         </div>
@@ -57,6 +59,7 @@ export default function Stock() {
           <button key={k} className={`tab-btn${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
+      <div className="stock-unit-row"><span>Show stock in</span><StockUnitToggle /></div>
 
       {tab === 'receive' && <MoveForm kind="receive" products={products} onSaved={load} />}
       {tab === 'adjust' && <MoveForm kind="adjust" products={products} onSaved={load} />}
@@ -94,6 +97,8 @@ function HistoryTab({ moves }) {
 
 function MoveForm({ kind, products, onSaved }) {
   const toast = useToast();
+  const show = useStockUnit();
+  const [dir, setDir] = useState('remove'); // adjusting: take off or put on, so no minus sign is needed (phone number pads have none)
   const [label, setLabel] = useState('');
   const [qty, setQty] = useState('');
   const [cost, setCost] = useState('');
@@ -105,12 +110,18 @@ function MoveForm({ kind, products, onSaved }) {
   const inPacks = bulk && units > 1;
   const pack = product ? packName(product) : 'pack';
 
+  const change = inPacks ? toPieces(qty || 0, units) : Number(qty) || 0;
+  const left = product ? r3(product.stock + (dir === 'remove' ? -change : change)) : 0;
+  // Typing "-3" (computer keyboards) still means take 3 off.
+  const typeQty = (v) => { if (kind === 'adjust' && v.startsWith('-')) { setDir('remove'); setQty(v.slice(1)); } else setQty(v); };
+
   const submit = async (e) => {
     e.preventDefault();
     if (!product) return toast('Choose a product from the list', 'err');
     try {
       // Bulk entry: quantity and cost are typed per pack and sent per piece.
-      const pieces = inPacks ? toPieces(qty, units) : Number(qty);
+      const typed = inPacks ? toPieces(qty, units) : Number(qty);
+      const pieces = kind === 'adjust' && dir === 'remove' ? -typed : typed;
       const body = { productId: product._id, qty: pieces };
       if (kind === 'receive') { if (cost !== '') body.costPrice = inPacks ? toPiecePrice(cost, units) : Number(cost); body.note = reason; }
       else body.reason = reason;
@@ -123,7 +134,7 @@ function MoveForm({ kind, products, onSaved }) {
 
   return (
     <form className="stock-form card grid2" onSubmit={submit} style={{ marginTop: '1rem' }}>
-      <Field label="Product" hint={product ? `In stock: ${qtyFmt(product.stock)}${units > 1 ? ' pcs' : ''} · cost ${units > 1 ? `${fmt(toPackPrice(product.costPrice, units))} / ${pack}` : fmt(product.costPrice)}` : 'Start typing a name or SKU'}>
+      <Field label="Product" hint={product ? `In stock: ${stockText(product.stock, product, show)} · cost ${units > 1 ? `${fmt(toPackPrice(product.costPrice, units))} / ${pack}` : fmt(product.costPrice)}` : 'Start typing a name or SKU'}>
         <input list="stock-products" value={label} onChange={(e) => setLabel(e.target.value)} required placeholder="Type to search…" />
         <datalist id="stock-products">{products.map((p) => <option key={p._id} value={labelOf(p)} />)}</datalist>
       </Field>
@@ -136,13 +147,22 @@ function MoveForm({ kind, products, onSaved }) {
           </div>
         </div>
       )}
+      {kind === 'adjust' && (
+        <div className="span2 bulk-mode">
+          <span>What happened?</span>
+          <div className="seg" role="group" aria-label="Add or remove">
+            <button type="button" className={dir === 'remove' ? 'on' : ''} aria-pressed={dir === 'remove'} onClick={() => setDir('remove')}>− Remove stock</button>
+            <button type="button" className={dir === 'add' ? 'on' : ''} aria-pressed={dir === 'add'} onClick={() => setDir('add')}>+ Add stock</button>
+          </div>
+        </div>
+      )}
       <Field
-        label={kind === 'receive' ? `Quantity received${inPacks ? ` (${pack}s)` : ''}` : `Change in quantity${inPacks ? ` (${pack}s)` : ''}`}
+        label={kind === 'receive' ? `Quantity received${inPacks ? ` (${pack}s)` : ''}` : `Quantity to ${dir}${inPacks ? ` (${pack}s)` : ''}`}
         hint={kind === 'adjust'
-          ? (inPacks && qty !== '' ? `= ${toPieces(qty, units)} pieces · use a minus sign to remove, e.g. −3` : 'Use a minus sign to remove, e.g. −3')
+          ? (product && Number(qty) > 0 ? `${inPacks ? `= ${toPieces(qty, units)} pieces · ` : ''}${left < 0 ? 'More than is in stock' : `Stock after: ${stockText(left, product, show)}`}` : undefined)
           : (inPacks && Number(qty) > 0 ? `= ${toPieces(qty, units)} pieces` : undefined)}
       >
-        <input type="number" step="any" inputMode="decimal" min={kind === 'receive' ? '0' : undefined} value={qty} onChange={(e) => setQty(e.target.value)} required />
+        <input type="number" step="any" inputMode="decimal" min="0" value={qty} onChange={(e) => typeQty(e.target.value)} required />
       </Field>
       {kind === 'receive' && (
         <Field
@@ -158,7 +178,7 @@ function MoveForm({ kind, products, onSaved }) {
           placeholder={kind === 'adjust' ? 'e.g. Damaged in storage' : ''} />
       </Field>
       <div className="actions span2">
-        <button className="primary">{kind === 'receive' ? 'Receive stock' : 'Adjust stock'}</button>
+        <button className="primary">{kind === 'receive' ? 'Receive stock' : dir === 'remove' ? 'Remove from stock' : 'Add to stock'}</button>
       </div>
     </form>
   );
@@ -166,6 +186,7 @@ function MoveForm({ kind, products, onSaved }) {
 
 function StockTakePanel({ products, onSaved }) {
   const toast = useToast();
+  const show = useStockUnit();
   const [counts, setCounts] = useState({});
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -299,7 +320,7 @@ function StockTakePanel({ products, onSaved }) {
               <tr key={p._id}>
                 <td>{productLabel(p)}</td>
                 <td className="muted-cell">{p.sku}</td>
-                <td className="num">{qtyFmt(p.stock)}</td>
+                <td className="num">{qtyFmt(p.stock)}{show === 'pack' && hasPack(p) && <small className="cell-sub">{stockText(p.stock, p)}</small>}</td>
                 <td className="num">
                   <input type="number" min="0" step="any" placeholder="–"
                     value={counts[p._id] ?? ''} onChange={(e) => setCount(p._id, e.target.value)}

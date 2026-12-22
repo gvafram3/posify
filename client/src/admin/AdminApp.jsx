@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminApi, hasAdminToken, setAdminToken } from './adminApi.js';
 import { Field, Modal, useToast } from '../ui.jsx';
 import { dateTime } from '../format.js';
-import { ChevronDown, CircleCheck, CirclePause, Clock, Copy, KeyRound, Lock, LogOut, Pencil, Plus, Search, Store, Trash2 } from 'lucide-react';
+import { ChevronDown, CircleCheck, CirclePause, Clock, Copy, KeyRound, Lock, LogOut, MessageSquare, Pencil, Plus, Search, Store, Trash2 } from 'lucide-react';
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20);
 
@@ -124,6 +124,7 @@ function ShopCard({ shop, onRename, onReset, onToggle, onClear }) {
         </div>
         <span className={`adm-pill ${shop.active ? 'on' : 'off'}`}>{shop.active ? 'Active' : 'Suspended'}</span>
       </header>
+      {shop.creditMessages && <p className="adm-msg-on"><MessageSquare size={14} aria-hidden="true" /> SMS and WhatsApp on</p>}
       <Credentials shop={shop} />
       {shop.notes && <p className="adm-notes">{shop.notes}</p>}
       <footer>
@@ -429,9 +430,14 @@ function RenameShop({ shop, onClose, onSaved }) {
   const toast = useToast();
   const [name, setName] = useState(shop.name);
   const [notes, setNotes] = useState(shop.notes || '');
+  const [messages, setMessages] = useState(shop.creditMessages);
+  const [sender, setSender] = useState(shop.smsSender || '');
+  const [ready, setReady] = useState(null); // which services have their keys on the server
+  useEffect(() => { adminApi('/messaging').then(setReady).catch(() => {}); }, []);
+  const missing = ready && [!ready.sms && 'SMS', !ready.whatsapp && 'WhatsApp'].filter(Boolean);
   const submit = async (e) => {
     e.preventDefault();
-    try { onSaved(await adminApi(`/shops/${shop.id}`, { method: 'PATCH', body: { name, notes } })); toast('Saved'); }
+    try { onSaved(await adminApi(`/shops/${shop.id}`, { method: 'PATCH', body: { name, notes, creditMessages: messages, smsSender: sender } })); toast('Saved'); }
     catch (err) { toast(err.message, 'err'); }
   };
   return (
@@ -439,6 +445,16 @@ function RenameShop({ shop, onClose, onSaved }) {
       <form onSubmit={submit}>
         <Field label="Shop name"><input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} /></Field>
         <Field label="Notes"><input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
+        <label className="check adm-msg-check">
+          <input type="checkbox" checked={messages} onChange={(e) => setMessages(e.target.checked)} />
+          <span>SMS and WhatsApp for credit sales <small>Customers get an SMS when they buy on credit and when they pay back, and the receipt on WhatsApp once it is fully paid.</small></span>
+        </label>
+        {messages && missing?.length > 0 && <div className="notice">{missing.join(' and ')} {missing.length === 1 ? 'is' : 'are'} not set up on the server yet, so {missing.length === 1 ? 'those messages' : 'nothing'} will {missing.length === 1 ? 'not ' : ''}be sent. See &quot;SMS and WhatsApp&quot; in the README.</div>}
+        {messages && (
+          <Field label="SMS sender name (optional)" hint="Up to 11 letters or numbers, registered with the SMS provider first. Empty: the platform's own name.">
+            <input value={sender} onChange={(e) => setSender(e.target.value)} maxLength={11} pattern="[A-Za-z0-9 ]*" />
+          </Field>
+        )}
         <div className="actions"><button className="primary">Save</button></div>
       </form>
     </Modal>

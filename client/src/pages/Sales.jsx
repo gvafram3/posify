@@ -53,8 +53,8 @@ export default function Sales() {
   };
 
   const completed = (sales || []).filter((s) => s.status === 'completed' || s.status === 'partial-return');
-  const totalRevenue = r2(completed.reduce((s, x) => s + x.total, 0));
-  const totalCredit = r2(completed.reduce((s, x) => s + (x.balance || 0), 0));
+  const totalRevenue = r2(completed.reduce((s, x) => s + (x.netTotal ?? x.total), 0)); // after returns, as in Reports
+  const totalCredit = r2(completed.reduce((s, x) => s + (x.creditLeft ?? x.balance ?? 0), 0));
   const cashiers = [...new Set((sales || []).map((s) => s.cashier?.name).filter(Boolean))].sort();
   const open = (s) => s.status === 'completed' || s.status === 'partial-return';
   const methodsOf = (s) => (s.payments || []).map((p) => p.method);

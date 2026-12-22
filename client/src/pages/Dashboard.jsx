@@ -9,6 +9,8 @@ import { cacheGet, swrFetch } from '../cache.js';
 import { useAuth } from '../auth.jsx';
 import { RefreshIndicator, TableSkeleton, useToast } from '../ui.jsx';
 import { fmt, qtyFmt, todayStr } from '../format.js';
+import { stockText } from '../bulk.js';
+import { useStockUnit } from '../stockUnit.jsx';
 import { SERIES_1, hourLabel, theme } from './ReportsOverview.jsx';
 
 /**
@@ -82,6 +84,7 @@ function Card({ title, icon: Icon, action, children, className = '' }) {
 export default function Dashboard() {
   const toast = useToast();
   const { user } = useAuth();
+  const unit = useStockUnit();
   const [period, setPeriod] = useState('today');
   const range = useMemo(() => PERIODS.find((p) => p[0] === period)[2](), [period]);
   const [d, setD] = useState(() => cacheGet(keyFor(range)) ?? undefined);
@@ -215,7 +218,7 @@ export default function Dashboard() {
                       <li key={p.id}>
                         {p.image ? <img src={p.image} alt="" className="dash-thumb" /> : <span className="dash-thumb blank" />}
                         <span className="dash-name">{p.name}<small>{p.sku}</small></span>
-                        <span className={`dash-pill ${p.stock <= 0 ? 'out' : 'low'}`}>{p.stock <= 0 ? 'Out' : `${qtyFmt(p.stock)} left`}</span>
+                        <span className={`dash-pill ${p.stock <= 0 ? 'out' : 'low'}`}>{p.stock <= 0 ? 'Out' : `${stockText(p.stock, p, unit)} left`}</span>
                       </li>
                     ))}
                   </ul>

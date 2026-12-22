@@ -30,6 +30,25 @@ export function breakdown(pieces, p) {
   return parts.join(' + ');
 }
 
+// What is left of a product, the way the shop chose to see it: packs ("5 ctn + 3 pcs") or pieces ("63 pcs").
+// A product that is not sold in packs is just its number either way.
+export function stockText(stock, p, unit = 'pack') {
+  if (!hasPack(p)) return `${r3(stock)}`;
+  return unit === 'pack' ? breakdown(stock, p) : `${r3(stock)} pcs`;
+}
+// The same for all sizes/colours of one product together. Whole packs are counted in each size, never across sizes.
+export function variantsStockText(variants, unit = 'pack') {
+  const live = variants.filter((v) => v.stock > 0);
+  const total = r3(live.reduce((t, v) => t + v.stock, 0));
+  const [first] = variants;
+  const samePack = first && variants.every((v) => unitsOf(v) === unitsOf(first) && packName(v) === packName(first));
+  if (!samePack || !hasPack(first)) return variants.some(hasPack) ? `${total} pcs` : `${total}`;
+  if (unit !== 'pack') return `${total} pcs`;
+  const packs = live.reduce((t, v) => t + Math.floor(v.stock / unitsOf(v)), 0);
+  const loose = r3(total - packs * unitsOf(first));
+  return [packs ? `${packs} ${packName(first)}` : null, loose || !packs ? `${loose} pcs` : null].filter(Boolean).join(' + ');
+}
+
 // ── Which price applies ────────────────────────────────────────────────────────────────────────
 // Mirrors server/src/lib/unitPrices.js (same test vectors in both). The price depends on HOW the customer buys:
 // single pieces pay the piece (retail) price, a full pack pays the pack (wholesale) price. No pack price = pieces x

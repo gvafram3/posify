@@ -3,6 +3,8 @@ import { download } from '../api.js';
 import { swrFetch } from '../cache.js';
 import { Field, RefreshIndicator, TableSkeleton, useToast } from '../ui.jsx';
 import { fmt, qtyFmt, todayStr } from '../format.js';
+import { stockText } from '../bulk.js';
+import { StockUnitToggle, useStockUnit } from '../stockUnit.jsx';
 import Overview from './ReportsOverview.jsx';
 import DailyReport from './DailyReport.jsx';
 import ProfitLoss from './ProfitLoss.jsx';
@@ -85,6 +87,7 @@ function ByProduct() {
 
 function StockList() {
   const toast = useToast();
+  const unit = useStockUnit();
   const [data, setData] = useState(undefined);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
@@ -103,6 +106,7 @@ function StockList() {
             <div className="sales-stat warn"><span>Low / out of stock</span><strong>{data.rows.filter((r) => r.low).length}</strong></div>
           </div>
         )}
+        <StockUnitToggle />
         <button onClick={() => download('/reports/stock?format=csv', 'stock.csv').catch((e) => toast(e.message, 'err'))}>
           Download CSV
         </button>
@@ -117,8 +121,8 @@ function StockList() {
                 <tr key={r.sku}>
                   <td>{r.name}</td>
                   <td className="muted-cell">{r.sku}</td>
-                  <td className={`num${r.low ? ' owes' : ''}`}>{qtyFmt(r.stock)}</td>
-                  <td className="num muted-cell">{qtyFmt(r.reorderLevel)}</td>
+                  <td className={`num${r.low ? ' owes' : ''}`}>{stockText(r.stock, r, unit)}</td>
+                  <td className="num muted-cell">{stockText(r.reorderLevel, r, unit)}</td>
                   <td className="num muted-cell">{fmt(r.costPrice)}</td>
                   <td className="num"><strong>{fmt(r.value)}</strong></td>
                 </tr>

@@ -2,12 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 export function Modal({ title, onClose, children, wide }) {
   const ref = useRef(null);
+  // Screens pass a new onClose on every render. Kept in a ref so the effect below runs only when the window opens:
+  // running it again would pull the focus out of the field being typed in.
+  const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => e.key === 'Escape' && close.current();
     document.addEventListener('keydown', onKey);
     ref.current?.querySelector('input,select,textarea,button')?.focus();
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
